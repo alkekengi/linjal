@@ -50,10 +50,11 @@ public struct RulerSettings: Codable, Equatable, Sendable {
     public var markers: [RulerMarker] = []
     public var measurements: [RulerMeasurement] = []
     public var theme: RulerTheme = .apple
+    public var alwaysVisible: Bool = true
 
     public init(mode: RulerMode = .screenPinned, sides: Set<RulerSide> = [.top, .left],
                 unit: RulerUnit = .px, zoom: Zoom = .standard, markers: [RulerMarker] = [], measurements: [RulerMeasurement] = [],
-                theme: RulerTheme = .apple) {
+                theme: RulerTheme = .apple, alwaysVisible: Bool = true) {
         self.mode = mode
         self.sides = sides
         self.unit = unit
@@ -61,9 +62,10 @@ public struct RulerSettings: Codable, Equatable, Sendable {
         self.markers = markers
         self.measurements = measurements
         self.theme = theme
+        self.alwaysVisible = alwaysVisible
     }
 
-    private enum CodingKeys: String, CodingKey { case mode, sides, unit, zoom, markers, measurements, theme }
+    private enum CodingKeys: String, CodingKey { case mode, sides, unit, zoom, markers, measurements, theme, alwaysVisible }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -75,12 +77,13 @@ public struct RulerSettings: Codable, Equatable, Sendable {
         markers = try values.decodeIfPresent([RulerMarker].self, forKey: .markers) ?? []
         measurements = (try? values.decodeIfPresent([RulerMeasurement].self, forKey: .measurements)) ?? []
         theme = try values.decodeIfPresent(String.self, forKey: .theme).flatMap(RulerTheme.init(rawValue:)) ?? .apple
+        alwaysVisible = (try? values.decodeIfPresent(Bool.self, forKey: .alwaysVisible)) ?? true
     }
 }
 
 public enum RulerCommand: Equatable, Sendable {
     case setMode(RulerMode), toggleSide(RulerSide), setUnit(RulerUnit), setZoom(Double)
-    case setTheme(RulerTheme)
+    case setTheme(RulerTheme), toggleAlwaysVisible
     case attachSide(RulerSide)
     case zoomIn, zoomOut, resetZoom, reset
     case addMarker(side: RulerSide, points: Double)
@@ -95,6 +98,7 @@ public enum RulerReducer {
         switch command {
         case .setMode(let mode): result.mode = mode
         case .setTheme(let theme): result.theme = theme
+        case .toggleAlwaysVisible: result.alwaysVisible.toggle()
         case .attachSide(let side):
             result.mode = .screenPinned
             result.sides = [side]

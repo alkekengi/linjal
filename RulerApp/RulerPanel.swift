@@ -115,7 +115,9 @@ final class RulerPanel: NSPanel {
                 return
             }
         } else {
-            let mask = Self.edgeMask(for: canvas.settings.sides, point: screenPoint, frame: frame)
+            let mask = canvas.settings.alwaysVisible
+                ? Self.mask(of: canvas.settings.sides)
+                : Self.edgeMask(for: canvas.settings.sides, point: screenPoint, frame: frame)
             applyRevealedMask(mask)
             if mask == 0 {
                 if !ignoresMouseEvents { ignoresMouseEvents = true }

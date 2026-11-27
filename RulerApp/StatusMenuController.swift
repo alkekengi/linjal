@@ -17,6 +17,9 @@ final class StatusMenuController: NSObject {
         let visibilityItem = item("Show/Hide Ruler", action: #selector(toggleVisibility), key: "t")
         visibilityItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(visibilityItem)
+        let alwaysVisibleItem = item("Always Visible", action: #selector(toggleAlwaysVisible))
+        alwaysVisibleItem.state = settings.alwaysVisible ? .on : .off
+        menu.addItem(alwaysVisibleItem)
         menu.addItem(.separator())
         menu.addItem(item("Supported Features...", action: #selector(showSupportedFeatures)))
         menu.addItem(.separator())
@@ -148,6 +151,7 @@ final class StatusMenuController: NSObject {
     }
 
     @objc private func toggleVisibility() { controller.toggleVisibility() }
+    @objc private func toggleAlwaysVisible() { controller.dispatch(.toggleAlwaysVisible) }
     @objc private func addHorizontalRule() { controller.addRule(axis: .horizontal) }
     @objc private func addVerticalRule() { controller.addRule(axis: .vertical) }
     @objc private func showSupportedFeatures() {
@@ -164,7 +168,7 @@ final class StatusMenuController: NSObject {
             "Hotkeys: Option+Shift+T show or hide, A attach side, H horizontal rule, V vertical rule, Delete removes selected marker",
             "Click-through: mouse events ignored outside ruler bands",
             "Screen-capture exclusion: hidden from screenshots and screen recordings",
-            "Screen-edge auto-hide: in Full Screen mode only hovered edges stay visible"
+            "Always Visible: keep selected sides visible in Full Screen mode; turn off for screen-edge auto-hide"
         ]
         let alert = NSAlert()
         alert.messageText = "Supported Features"

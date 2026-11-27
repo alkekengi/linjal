@@ -55,7 +55,21 @@ final class RulerCoreTests: XCTestCase {
         XCTAssertEqual(defaults.unit, .px)
         XCTAssertEqual(defaults.zoom, .standard)
         XCTAssertEqual(defaults.theme, .apple)
-        XCTAssertEqual(RulerReducer.apply(.reset, to: RulerSettings(mode: .floating, sides: [.right], unit: .cm, zoom: Zoom(2), theme: .cyberpunk)), defaults)
+        XCTAssertTrue(defaults.alwaysVisible)
+        XCTAssertEqual(RulerReducer.apply(.reset, to: RulerSettings(mode: .floating, sides: [.right], unit: .cm, zoom: Zoom(2), theme: .cyberpunk, alwaysVisible: false)), defaults)
+    }
+
+    func testAlwaysVisibleToggleAndCodable() throws {
+        let defaults = RulerSettings()
+        let hidden = RulerReducer.apply(.toggleAlwaysVisible, to: defaults)
+        XCTAssertFalse(hidden.alwaysVisible)
+        XCTAssertEqual(RulerReducer.apply(.toggleAlwaysVisible, to: hidden), defaults)
+        for settings in [defaults, hidden] {
+            XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: JSONEncoder().encode(settings)), settings)
+        }
+        for json in ["{}", "{\"alwaysVisible\":null}", "{\"alwaysVisible\":\"invalid\"}"] {
+            XCTAssertTrue(try JSONDecoder().decode(RulerSettings.self, from: Data(json.utf8)).alwaysVisible)
+        }
     }
 
     func testThemesAndCodable() throws {

@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller?.removeMeasurement(id: id)
         }
         controller.connect(panel: panel, menu: menu)
-        panel.orderFrontRegardless()
+        panel.setVisible(true)
         let hotKeyController = HotKeyController(
             toggleVisibility: { controller.toggleVisibility() },
             attachSide: { controller.attachSideUnderCursor() },
