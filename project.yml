@@ -1,0 +1,32 @@
+name: RulerOverlay
+options:
+  deploymentTarget:
+    macOS: "13.0"
+packages:
+  RulerCore:
+    path: RulerCore
+targets:
+  RulerOverlay:
+    type: application
+    platform: macOS
+    sources: [RulerApp]
+    dependencies:
+      - package: RulerCore
+        product: RulerCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stefanofagioli.RulerOverlay
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: RulerApp/Info.plist
+      properties:
+        LSUIElement: true
+schemes:
+  RulerOverlay:
+    build:
+      targets:
+        RulerOverlay: all
+    run:
+      config: Debug

@@ -1,0 +1,85 @@
+import AppKit
+import RulerCore
+
+enum RuleAxis {
+    case horizontal, vertical
+}
+
+@MainActor
+final class RulerController {
+    private let store: SettingsStore
+    private(set) var settings: RulerSettings
+    private weak var panel: RulerPanel?
+    private weak var menu: StatusMenuController?
+    private var isVisible = true
+    private var selectedMarkerID: UUID?
+    var onSelectionChanged: ((Bool) -> Void)?
+
+    init(store: SettingsStore) {
+        self.store = store
+        settings = store.load()
+    }
+
+    func connect(panel: RulerPanel, menu: StatusMenuController) {
+        self.panel = panel
+        self.menu = menu
+        updateViews()
+    }
+
+    func dispatch(_ command: RulerCommand) {
+        settings = RulerReducer.apply(command, to: settings)
+        if let id = selectedMarkerID, !settings.markers.contains(where: { $0.id == id }) {
+            selectMarker(nil)
+        }
+        store.save(settings)
+        updateViews()
+    }
+
+    func toggleVisibility() {
+        isVisible.toggle()
+        if !isVisible { selectMarker(nil) }
+        panel?.setVisible(isVisible)
+    }
+
+    func addMarker(side: RulerSide, points: Double) -> UUID? {
+        let count = settings.markers.count
+        dispatch(.addMarker(side: side, points: points))
+        return settings.markers.count > count ? settings.markers.last?.id : nil
+    }
+
+    func addRule(axis: RuleAxis) {
+        guard let (side, points) = panel?.rulePlacement(axis: axis) else { return }
+        selectMarker(addMarker(side: side, points: points))
+    }
+
+    func addMeasurement(side: RulerSide, startPoints: Double, endPoints: Double) {
+        dispatch(.addMeasurement(side: side, startPoints: startPoints, endPoints: endPoints))
+    }
+
+    func removeMeasurement(id: UUID) {
+        dispatch(.removeMeasurement(id: id))
+    }
+
+    func selectMarker(_ id: UUID?) {
+        guard selectedMarkerID != id else { return }
+        selectedMarkerID = id
+        panel?.selectMarker(id)
+        onSelectionChanged?(id != nil)
+    }
+
+    func deleteSelectedMarker() {
+        guard let id = selectedMarkerID else { return }
+        selectMarker(nil)
+        dispatch(.removeMarker(id: id))
+    }
+
+    func attachSideUnderCursor() {
+        guard let side = panel?.sideUnderMouse() else { return }
+        dispatch(.attachSide(side))
+    }
+
+    private func updateViews() {
+        panel?.update(settings: settings)
+        menu?.update(settings: settings)
+    }
+}

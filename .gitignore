@@ -1,0 +1,7 @@
+.build/
+RulerOverlay.xcodeproj/
+DerivedData/
+*.xcuserstate
+dist/
+decisions.tsv
+.DS_Store

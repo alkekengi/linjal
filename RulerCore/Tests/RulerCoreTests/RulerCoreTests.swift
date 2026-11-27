@@ -1,0 +1,238 @@
+import Foundation
+import XCTest
+@testable import RulerCore
+
+final class RulerCoreTests: XCTestCase {
+    let display = DisplayContext(pixelsPerPoint: 2)
+
+    func testConversions() {
+        XCTAssertEqual(RulerConversion.points(100, .px, display), 50)
+        XCTAssertEqual(RulerConversion.value(50, .px, display), 100)
+        XCTAssertEqual(RulerConversion.value(RulerConversion.points(1, .inch, display), .mm, display), 25.4, accuracy: 1e-10)
+        XCTAssertEqual(DisplayContext(pixelsPerPoint: .nan).pixelsPerPoint, 2)
+        XCTAssertEqual(DisplayContext(pixelsPerPoint: 0).pixelsPerPoint, 2)
+    }
+
+    func testZoom() {
+        XCTAssertEqual(Zoom(-1).rawValue, 0.25)
+        XCTAssertEqual(Zoom(20).rawValue, 4)
+        XCTAssertEqual(Zoom(.nan), .standard)
+        XCTAssertEqual(Zoom(.infinity), .standard)
+    }
+
+    func testNiceMajorStepAndMinorSuppression() {
+        let ticks = RulerMath.ticks(lengthInPoints: 500, unit: .pt, zoom: .standard, context: display, zeroInset: 0)
+        XCTAssertEqual(ticks.filter { $0.kind == .major }.prefix(3).map(\.value), [0, 100, 200])
+        XCTAssertTrue(ticks.contains { $0.kind == .minor })
+        let majorOnly = RulerMath.ticks(lengthInPoints: 500, unit: .pt, zoom: .standard, context: display, zeroInset: 0, minMinorSpacing: 21)
+        XCTAssertTrue(majorOnly.allSatisfy { $0.kind == .major })
+    }
+
+    func testOrderingInsetInverseAndBounds() {
+        let ticks = RulerMath.ticks(lengthInPoints: 245, unit: .px, zoom: Zoom(2), context: display, zeroInset: 30)
+        XCTAssertEqual(ticks.first?.offsetInPoints, 30)
+        XCTAssertTrue(zip(ticks, ticks.dropFirst()).allSatisfy { $0.offsetInPoints < $1.offsetInPoints })
+        XCTAssertTrue(ticks.allSatisfy { $0.offsetInPoints <= 245 && $0.offsetInPoints >= 0 })
+        for tick in ticks {
+            XCTAssertEqual(RulerMath.value(at: tick.offsetInPoints, unit: .px, zoom: Zoom(2), context: display, zeroInset: 30), tick.value, accuracy: 1e-10)
+        }
+        XCTAssertEqual(RulerMath.ticks(lengthInPoints: 10000, unit: .pt, zoom: .standard, context: display, zeroInset: 0, maxTicks: 3).count, 3)
+        XCTAssertTrue(RulerMath.ticks(lengthInPoints: .nan, unit: .pt, zoom: .standard, context: display, zeroInset: 0).isEmpty)
+    }
+
+    func testReducerBoundsAndCodable() throws {
+        let maxSettings = RulerSettings(mode: .floating, sides: [.bottom], unit: .mm, zoom: Zoom(4))
+        XCTAssertEqual(RulerReducer.apply(.zoomIn, to: maxSettings), maxSettings)
+        let minSettings = RulerSettings(zoom: Zoom(0.25))
+        XCTAssertEqual(RulerReducer.apply(.zoomOut, to: minSettings), minSettings)
+        XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: JSONEncoder().encode(maxSettings)), maxSettings)
+    }
+
+    func testDefaultSettingsAndReset() {
+        let defaults = RulerSettings()
+        XCTAssertEqual(defaults.mode, .screenPinned)
+        XCTAssertEqual(defaults.sides, [.top, .left])
+        XCTAssertEqual(defaults.unit, .px)
+        XCTAssertEqual(defaults.zoom, .standard)
+        XCTAssertEqual(defaults.theme, .apple)
+        XCTAssertEqual(RulerReducer.apply(.reset, to: RulerSettings(mode: .floating, sides: [.right], unit: .cm, zoom: Zoom(2), theme: .cyberpunk)), defaults)
+    }
+
+    func testThemesAndCodable() throws {
+        for theme in RulerTheme.allCases {
+            let settings = RulerReducer.apply(.setTheme(theme), to: RulerSettings(unit: .mm))
+            XCTAssertEqual(settings.theme, theme)
+            XCTAssertEqual(settings.unit, .mm)
+            XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: JSONEncoder().encode(settings)), settings)
+        }
+    }
+
+    func testToggleSides() {
+        var settings = RulerSettings()
+        settings = RulerReducer.apply(.toggleSide(.top), to: settings)
+        XCTAssertEqual(settings.sides, [.left])
+        XCTAssertEqual(RulerReducer.apply(.toggleSide(.left), to: settings), settings)
+        settings = RulerReducer.apply(.toggleSide(.right), to: settings)
+        XCTAssertEqual(settings.sides, [.left, .right])
+        settings = RulerReducer.apply(.toggleSide(.bottom), to: settings)
+        XCTAssertEqual(settings.sides, [.left, .bottom, .right])
+        settings = RulerReducer.apply(.toggleSide(.top), to: settings)
+        XCTAssertEqual(settings.sides, [.top, .left, .bottom, .right])
+    }
+
+    func testAttachSide() {
+        let settings = RulerSettings(mode: .floating, sides: [.top, .left], unit: .mm, zoom: Zoom(2))
+        for side in RulerSide.allCases {
+            let result = RulerReducer.apply(.attachSide(side), to: settings)
+            XCTAssertEqual(result.mode, .screenPinned)
+            XCTAssertEqual(result.sides, [side])
+            XCTAssertEqual(result.unit, settings.unit)
+            XCTAssertEqual(result.zoom, settings.zoom)
+        }
+    }
+
+    func testEverySidePairAndModeRoundTrip() throws {
+        for first in RulerSide.allCases {
+            for second in RulerSide.allCases where first != second {
+                let single = RulerSettings(sides: [first])
+                let pair = RulerReducer.apply(.toggleSide(second), to: single)
+                XCTAssertEqual(pair.sides, [first, second])
+                for next in RulerSide.allCases {
+                    let result = RulerReducer.apply(.toggleSide(next), to: pair)
+                    XCTAssertTrue((1...3).contains(result.sides.count))
+                }
+            }
+        }
+        for mode in [RulerMode.floating, .screenPinned] {
+            let settings = RulerReducer.apply(.setMode(mode), to: RulerSettings())
+            XCTAssertEqual(settings.sides, [.top, .left])
+            XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: JSONEncoder().encode(settings)), settings)
+        }
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(RulerMath.format(1.5, step: 0.5), "1.5")
+        XCTAssertEqual(RulerMath.format(1.25, step: 0.05), "1.25")
+        XCTAssertEqual(RulerMath.format(1.125, step: 0.005), "1.125")
+    }
+
+    func testMarkerAdd() {
+        var settings = RulerSettings()
+        for value in [-1, Double.nan, .infinity] {
+            settings = RulerReducer.apply(.addMarker(side: .top, points: value), to: settings)
+        }
+        XCTAssertTrue(settings.markers.isEmpty)
+        settings = RulerReducer.apply(.addMarker(side: .top, points: 100), to: settings)
+        let first = settings.markers[0]
+        settings = RulerReducer.apply(.addMarker(side: .top, points: 0), to: settings)
+        XCTAssertEqual(settings.markers.first, first)
+        XCTAssertEqual(settings.markers.last?.points, 0)
+        settings = RulerReducer.apply(.addMarker(side: .left, points: 100), to: settings)
+        settings = RulerReducer.apply(.addMarker(side: .top, points: 100.51), to: settings)
+        XCTAssertEqual(settings.markers.map(\.colorIndex), [0, 1, 2, 3])
+        XCTAssertEqual(Set(settings.markers.map(\.id)).count, 4)
+    }
+
+    func testMarkerMoveRemoveClearAndReset() {
+        var settings = RulerReducer.apply(.addMarker(side: .top, points: 100), to: RulerSettings())
+        let id = settings.markers[0].id
+        settings = RulerReducer.apply(.moveMarker(id: id, pointsDelta: 20), to: settings)
+        XCTAssertEqual(settings.markers[0].points, 120)
+        settings = RulerReducer.apply(.moveMarker(id: id, pointsDelta: -200), to: settings)
+        XCTAssertEqual(settings.markers[0].points, 0)
+        XCTAssertEqual(RulerReducer.apply(.moveMarker(id: id, pointsDelta: .nan), to: settings), settings)
+        XCTAssertTrue(RulerReducer.apply(.removeMarker(id: id), to: settings).markers.isEmpty)
+        XCTAssertTrue(RulerReducer.apply(.clearMarkers, to: settings).markers.isEmpty)
+        XCTAssertTrue(RulerReducer.apply(.reset, to: settings).markers.isEmpty)
+    }
+
+    func testMarkerCodableAndLegacySettings() throws {
+        let settings = RulerReducer.apply(.addMarker(side: .right, points: 42), to: RulerSettings())
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: data), settings)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "markers")
+        legacy.removeValue(forKey: "theme")
+        let decoded = try JSONDecoder().decode(RulerSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertTrue(decoded.markers.isEmpty)
+        XCTAssertEqual(decoded.unit, settings.unit)
+        XCTAssertEqual(decoded.theme, .apple)
+    }
+
+    func testSettingsDecodeUnknownAndMissingValues() throws {
+        let json = """
+        {"mode":"future", "sides":["future", "right"], "unit":"future", "theme":"future",
+         "zoom":2, "markers":[{"id":"00000000-0000-0000-0000-000000000001", "side":"top", "points":42, "colorIndex":1}]}
+        """
+        let settings = try JSONDecoder().decode(RulerSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(settings.mode, .screenPinned)
+        XCTAssertEqual(settings.sides, [.right])
+        XCTAssertEqual(settings.unit, .px)
+        XCTAssertEqual(settings.theme, .apple)
+        XCTAssertEqual(settings.zoom, Zoom(2))
+        XCTAssertEqual(settings.markers, [RulerMarker(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, side: .top, points: 42, colorIndex: 1)])
+
+        let missing = try JSONDecoder().decode(RulerSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(missing, RulerSettings())
+
+        let unknownSides = try JSONDecoder().decode(RulerSettings.self, from: Data("{\"sides\":[\"future\"],\"mode\":\"floating\",\"unit\":\"mm\",\"theme\":\"minimal\"}".utf8))
+        XCTAssertEqual(unknownSides, RulerSettings(mode: .floating, unit: .mm, theme: .minimal))
+
+        let emptySides = try JSONDecoder().decode(RulerSettings.self, from: Data("{\"sides\":[]}".utf8))
+        XCTAssertEqual(emptySides, RulerSettings())
+    }
+
+    func testMajorStepValueMatchesTicks() {
+        for unit in RulerUnit.allCases {
+            for zoom in [Zoom(0.25), .standard, Zoom(4)] {
+                let step = RulerMath.majorStepValue(unit: unit, zoom: zoom, context: display)
+                let major = RulerMath.ticks(lengthInPoints: 500, unit: unit, zoom: zoom, context: display, zeroInset: 0)
+                    .filter { $0.kind == .major }
+                XCTAssertEqual(major[1].value, step, accuracy: 1e-9)
+            }
+        }
+        XCTAssertEqual(RulerMath.majorStepValue(unit: .pt, zoom: .standard, context: display, targetMajorSpacing: .nan), 0)
+    }
+
+    func testPrecisionStep() {
+        XCTAssertEqual(RulerMath.precisionStep(for: .px), 1)
+        XCTAssertEqual(RulerMath.precisionStep(for: .pt), 1)
+        XCTAssertEqual(RulerMath.precisionStep(for: .mm), 1)
+        XCTAssertEqual(RulerMath.precisionStep(for: .cm), 0.1)
+        XCTAssertEqual(RulerMath.precisionStep(for: .inch), 0.01)
+        XCTAssertEqual(RulerMath.format(756, step: RulerMath.precisionStep(for: .px)), "756")
+    }
+
+    func testMeasurementAddNormalizeAndRejectInvalid() {
+        var settings = RulerReducer.apply(.addMeasurement(side: .top, startPoints: 78, endPoints: 51), to: RulerSettings())
+        XCTAssertEqual(settings.measurements.count, 1)
+        XCTAssertEqual(settings.measurements[0].startPoints, 51)
+        XCTAssertEqual(settings.measurements[0].endPoints, 78)
+        XCTAssertEqual(settings.measurements[0].colorIndex, 0)
+        let delta = RulerConversion.value(settings.measurements[0].endPoints - settings.measurements[0].startPoints, .px, display)
+        XCTAssertEqual("\(RulerMath.format(delta, step: RulerMath.precisionStep(for: .px))) \(RulerUnit.px.symbol)", "54 px")
+        for (start, end) in [(51.0, 78.0), (2, 2), (-2, -1), (.nan, 3), (3, .infinity)] {
+            XCTAssertEqual(RulerReducer.apply(.addMeasurement(side: .top, startPoints: start, endPoints: end), to: settings), settings)
+        }
+        settings = RulerReducer.apply(.addMeasurement(side: .left, startPoints: -5, endPoints: 3), to: settings)
+        XCTAssertEqual(settings.measurements[1].startPoints, 0)
+        XCTAssertEqual(settings.measurements[1].endPoints, 3)
+        XCTAssertEqual(settings.measurements[1].colorIndex, 1)
+    }
+
+    func testMeasurementRemoveClearResetAndCodable() throws {
+        var settings = RulerReducer.apply(.addMeasurement(side: .right, startPoints: 51, endPoints: 78), to: RulerSettings())
+        let id = settings.measurements[0].id
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: data), settings)
+        XCTAssertTrue(RulerReducer.apply(.removeMeasurement(id: id), to: settings).measurements.isEmpty)
+        XCTAssertTrue(RulerReducer.apply(.clearMeasurements, to: settings).measurements.isEmpty)
+        XCTAssertTrue(RulerReducer.apply(.reset, to: settings).measurements.isEmpty)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "measurements")
+        settings = try JSONDecoder().decode(RulerSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertTrue(settings.measurements.isEmpty)
+        legacy["measurements"] = "invalid"
+        XCTAssertTrue(try JSONDecoder().decode(RulerSettings.self, from: JSONSerialization.data(withJSONObject: legacy)).measurements.isEmpty)
+    }
+}
