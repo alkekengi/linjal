@@ -124,6 +124,17 @@ case "drag":
   CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: end, mouseButton: .left)?.post(tap: .cghidEventTap)
   usleep(100000)
   CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left)?.post(tap: .cghidEventTap)
+case "shiftdrag":
+  let end = CGPoint(x: Double(args[4])!, y: Double(args[5])!)
+  post(.mouseMoved); usleep(250000)
+  let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left)!
+  down.flags.insert(.maskShift); down.setIntegerValueField(.mouseEventClickState, value: 1); down.post(tap: .cghidEventTap)
+  usleep(100000)
+  let dragged = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: end, mouseButton: .left)!
+  dragged.flags.insert(.maskShift); dragged.post(tap: .cghidEventTap)
+  usleep(100000)
+  let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left)!
+  up.flags.insert(.maskShift); up.setIntegerValueField(.mouseEventClickState, value: 1); up.post(tap: .cghidEventTap)
 case "scroll":
   post(.mouseMoved); usleep(250000)
   if let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 100, wheel2: 0, wheel3: 0) {
@@ -229,7 +240,7 @@ sleep 0.8
 mouse_action move "$X" "$Y"
 sleep 0.4
 measurement_x=$((X - 59))
-mouse_action drag "$measurement_x" "$Y" "$((measurement_x + 27))" "$Y"
+mouse_action shiftdrag "$measurement_x" "$Y" "$((measurement_x + 27))" "$Y"
 sleep 0.5
 if python3 - "$SCALE" <<'PY'
 import json, math, os, plistlib, subprocess, sys

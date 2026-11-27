@@ -89,11 +89,17 @@ final class RulerCanvasView: NSView {
                 draggingMarkerID = marker.id
                 onSelectMarker?(marker.id)
             } else {
-                onSelectMarker?(nil)
                 let position = markerPosition(at: point, side: side)
-                measurementStartPoint = point
-                draftMeasurement = RulerMeasurement(id: UUID(), side: side, startPoints: position,
-                                                    endPoints: position, colorIndex: settings.measurements.count % 6)
+                if event.modifierFlags.contains(.shift) {
+                    onSelectMarker?(nil)
+                    measurementStartPoint = point
+                    draftMeasurement = RulerMeasurement(id: UUID(), side: side, startPoints: position,
+                                                        endPoints: position, colorIndex: settings.measurements.count % 6)
+                } else {
+                    let id = onAddMarker?(side, position)
+                    draggingMarkerID = id
+                    onSelectMarker?(id)
+                }
             }
         }
     }
