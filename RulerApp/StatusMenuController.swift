@@ -18,6 +18,8 @@ final class StatusMenuController: NSObject {
         visibilityItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(visibilityItem)
         menu.addItem(.separator())
+        menu.addItem(item("Supported Features...", action: #selector(showSupportedFeatures)))
+        menu.addItem(.separator())
         let modes = NSMenu(title: "Mode")
         for (title, mode) in [("Floating Panel", RulerMode.floating), ("Full Screen", .screenPinned)] {
             let item = item(title, action: #selector(setMode(_:)))
