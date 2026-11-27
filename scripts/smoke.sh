@@ -23,9 +23,9 @@ python3 - "$1" <<'PY'
 import json, os, plistlib, subprocess, sys
 raw = subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"])
 d = plistlib.loads(raw)
-blob = d.get("ruler.settings.v7")
+blob = d.get("ruler.settings.v8")
 s = json.loads(blob.decode()) if blob else {}
-defaults = {"mode": "screenPinned", "sides": ["left", "top"], "theme": "apple", "unit": "px", "zoom": 1, "alwaysVisible": True, "appearInCapture": False}
+defaults = {"mode": "screenPinned", "sides": ["left", "top"], "theme": "apple", "unit": "px", "alwaysVisible": True, "appearInCapture": False}
 k = sys.argv[1]
 v = s.get(k, defaults.get(k))
 if isinstance(v, list):
@@ -51,7 +51,7 @@ local expected="$1" actual
 actual=$(python3 - <<'PY'
 import json, os, plistlib, subprocess
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-blob = d.get("ruler.settings.v7")
+blob = d.get("ruler.settings.v8")
 s = json.loads(blob.decode()) if blob else {}
 print(len(s.get("markers", [])))
 PY
@@ -69,7 +69,7 @@ local expected_count="$1" side="$2" points="$3"
 if python3 - "$expected_count" "$side" "$points" <<'PY'
 import json, math, os, plistlib, subprocess, sys
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-markers = json.loads(d["ruler.settings.v7"].decode())["markers"]
+markers = json.loads(d["ruler.settings.v8"].decode())["markers"]
 assert len(markers) == int(sys.argv[1]), markers
 assert markers[-1]["side"] == sys.argv[2], markers[-1]
 assert math.isclose(markers[-1]["points"], float(sys.argv[3]), abs_tol=0.5), markers[-1]
@@ -154,7 +154,7 @@ pkill -x RulerOverlay || true
 sleep 1
 defaults export "$DOMAIN" "$BACKUP" 2>/dev/null || true
 BACKUP_READY=1
-for key in ruler.settings.v7 ruler.settings.v6 ruler.settings.v5 ruler.settings.v4 ruler.settings.v3 ruler.settings.v2; do defaults delete "$DOMAIN" "$key" 2>/dev/null || true; done
+for key in ruler.settings.v8 ruler.settings.v7 ruler.settings.v6 ruler.settings.v5 ruler.settings.v4 ruler.settings.v3 ruler.settings.v2; do defaults delete "$DOMAIN" "$key" 2>/dev/null || true; done
 for attempt in 1 2 3; do
   open "$APP" >/dev/null 2>&1 && break || sleep 1
 done
@@ -165,7 +165,6 @@ assert_field mode screenPinned
 assert_field sides left,top
 assert_field theme apple
 assert_field unit px
-assert_field zoom 1
 assert_field alwaysVisible True
 assert_count 0
 
@@ -192,13 +191,6 @@ for pair in "pt:pt" "mm:mm" "cm:cm" "in:in" "px:px"; do
   menu_click Units "$name" x
   assert_field unit "$value"
 done
-
-menu_click "Scale (tick density)" "25%" x
-assert_field zoom 0.25
-menu_click "Scale (tick density)" "400%" x
-assert_field zoom 4
-menu_click "Scale (tick density)" "100%" x
-assert_field zoom 1
 
 menu_click Sides Top x
 assert_field sides left
@@ -242,7 +234,7 @@ sleep 0.5
 if python3 - "$SCALE" <<'PY'
 import json, math, os, plistlib, subprocess, sys
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-measurements = json.loads(d["ruler.settings.v7"].decode())["measurements"]
+measurements = json.loads(d["ruler.settings.v8"].decode())["measurements"]
 assert float(sys.argv[1]) == 2
 assert len(measurements) == 1
 measurement = measurements[0]
@@ -264,7 +256,7 @@ menu_click "" "Clear Measurements" ""
 if python3 - <<'PY'
 import json, os, plistlib, subprocess
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-assert json.loads(d["ruler.settings.v7"].decode())["measurements"] == []
+assert json.loads(d["ruler.settings.v8"].decode())["measurements"] == []
 PY
 then
   echo "PASS clear measurements"
@@ -280,20 +272,20 @@ assert_count 1
 mouse_action click "$((X + 80))" "$Y"
 sleep 0.5
 assert_count 2
-original=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v7"].decode())["markers"][0]["points"])')
-remaining=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v7"].decode())["markers"][1]["id"])')
+original=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["points"])')
+remaining=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][1]["id"])')
 mouse_action drag "$X" "$Y" "$((X + 30))" "$Y"
 sleep 0.5
-before=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v7"].decode())["markers"][0]["points"])')
+before=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["points"])')
 [ "$before" != "$original" ] && echo "PASS marker drag $original->$before" || { echo "FAIL marker drag"; FAILURES=$((FAILURES+1)); }
 mouse_action scroll "$((X + 30))" "$Y"
 sleep 0.5
-after=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v7"].decode())["markers"][0]["points"])')
+after=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["points"])')
 [ "$after" != "$before" ] && echo "PASS marker scroll $before->$after" || { echo "FAIL marker scroll $before->$after"; FAILURES=$((FAILURES+1)); }
 osascript -e 'tell application "System Events" to key code 51'
 sleep 0.4
 assert_count 1
-actual=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v7"].decode())["markers"][0]["id"])')
+actual=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["id"])')
 [ "$actual" = "$remaining" ] && echo "PASS delete selected marker only" || { echo "FAIL delete selected marker"; FAILURES=$((FAILURES+1)); }
 
 mouse_action move "$X" "$Y"

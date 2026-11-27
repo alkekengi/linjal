@@ -46,7 +46,6 @@ public struct RulerSettings: Codable, Equatable, Sendable {
     public var mode: RulerMode = .screenPinned
     public var sides: Set<RulerSide> = [.top, .left]
     public var unit: RulerUnit = .px
-    public var zoom = Zoom.standard
     public var markers: [RulerMarker] = []
     public var measurements: [RulerMeasurement] = []
     public var theme: RulerTheme = .apple
@@ -54,12 +53,11 @@ public struct RulerSettings: Codable, Equatable, Sendable {
     public var appearInCapture: Bool = false
 
     public init(mode: RulerMode = .screenPinned, sides: Set<RulerSide> = [.top, .left],
-                unit: RulerUnit = .px, zoom: Zoom = .standard, markers: [RulerMarker] = [], measurements: [RulerMeasurement] = [],
+                unit: RulerUnit = .px, markers: [RulerMarker] = [], measurements: [RulerMeasurement] = [],
                 theme: RulerTheme = .apple, alwaysVisible: Bool = true, appearInCapture: Bool = false) {
         self.mode = mode
         self.sides = sides
         self.unit = unit
-        self.zoom = zoom
         self.markers = markers
         self.measurements = measurements
         self.theme = theme
@@ -67,7 +65,7 @@ public struct RulerSettings: Codable, Equatable, Sendable {
         self.appearInCapture = appearInCapture
     }
 
-    private enum CodingKeys: String, CodingKey { case mode, sides, unit, zoom, markers, measurements, theme, alwaysVisible, appearInCapture }
+    private enum CodingKeys: String, CodingKey { case mode, sides, unit, markers, measurements, theme, alwaysVisible, appearInCapture }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -75,7 +73,6 @@ public struct RulerSettings: Codable, Equatable, Sendable {
         let decodedSides = try values.decodeIfPresent([String].self, forKey: .sides)?.compactMap(RulerSide.init(rawValue:)) ?? []
         sides = decodedSides.isEmpty ? [.top, .left] : Set(decodedSides)
         unit = try values.decodeIfPresent(String.self, forKey: .unit).flatMap(RulerUnit.init(rawValue:)) ?? .px
-        zoom = try values.decodeIfPresent(Double.self, forKey: .zoom).map { Zoom($0) } ?? .standard
         markers = try values.decodeIfPresent([RulerMarker].self, forKey: .markers) ?? []
         measurements = (try? values.decodeIfPresent([RulerMeasurement].self, forKey: .measurements)) ?? []
         theme = try values.decodeIfPresent(String.self, forKey: .theme).flatMap(RulerTheme.init(rawValue:)) ?? .apple
@@ -85,10 +82,10 @@ public struct RulerSettings: Codable, Equatable, Sendable {
 }
 
 public enum RulerCommand: Equatable, Sendable {
-    case setMode(RulerMode), toggleSide(RulerSide), setUnit(RulerUnit), setZoom(Double)
+    case setMode(RulerMode), toggleSide(RulerSide), setUnit(RulerUnit)
     case setTheme(RulerTheme), toggleAlwaysVisible, toggleAppearInCapture
     case attachSide(RulerSide)
-    case zoomIn, zoomOut, resetZoom, reset
+    case reset
     case addMarker(side: RulerSide, points: Double)
     case removeMarker(id: UUID), moveMarker(id: UUID, pointsDelta: Double), clearMarkers
     case addMeasurement(side: RulerSide, startPoints: Double, endPoints: Double)
@@ -113,10 +110,6 @@ public enum RulerReducer {
                 result.sides.insert(side)
             }
         case .setUnit(let unit): result.unit = unit
-        case .setZoom(let raw): result.zoom = Zoom(raw)
-        case .zoomIn: result.zoom = result.zoom.doubled()
-        case .zoomOut: result.zoom = result.zoom.halved()
-        case .resetZoom: result.zoom = .standard
         case .addMarker(let side, let points):
             if points.isFinite, points >= 0 {
                 result.markers.append(RulerMarker(id: UUID(), side: side, points: points,

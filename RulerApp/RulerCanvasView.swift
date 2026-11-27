@@ -159,7 +159,7 @@ final class RulerCanvasView: NSView {
         let horizontal = side == .top || side == .bottom
         let axis = horizontal ? point.x : point.y
         let length = horizontal ? bounds.width : bounds.height
-        return min(max((axis - band) / settings.zoom.rawValue, 0), max(0, (length - band) / settings.zoom.rawValue))
+        return min(max(axis - band, 0), max(0, length - band))
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -173,7 +173,7 @@ final class RulerCanvasView: NSView {
         let delta = (scrollDelta > 0 ? 1 : -1) * step * settings.unit.pointsPerUnit(display)
         let horizontal = marker.side == .top || marker.side == .bottom
         let length = horizontal ? bounds.width : bounds.height
-        let maximum = max(0, (length - band) / settings.zoom.rawValue)
+        let maximum = max(0, length - band)
         let position = min(max(marker.points + delta, 0), maximum)
         onMoveMarker?(marker.id, position - marker.points)
     }
@@ -222,7 +222,7 @@ final class RulerCanvasView: NSView {
               !badgeRects.contains(where: { $0.contains(point) }) else { return }
         let horizontal = side == .top || side == .bottom
         let axis = horizontal ? point.x : point.y
-        let value = RulerMath.value(at: axis, unit: settings.unit, zoom: settings.zoom,
+        let value = RulerMath.value(at: axis, unit: settings.unit,
                                     context: display, zeroInset: band)
         let step = RulerMath.precisionStep(for: settings.unit)
         let text = "\(RulerMath.format(value, step: step)) \(settings.unit.symbol)" as NSString
@@ -283,7 +283,7 @@ final class RulerCanvasView: NSView {
     private func markerOffset(_ marker: RulerMarker) -> CGFloat? {
         guard sides.contains(marker.side) else { return nil }
         let length = marker.side == .top || marker.side == .bottom ? bounds.width : bounds.height
-        let offset = band + marker.points * settings.zoom.rawValue
+        let offset = band + marker.points
         guard offset.isFinite, offset >= band, offset <= length else { return nil }
         return offset
     }
@@ -291,8 +291,8 @@ final class RulerCanvasView: NSView {
     private func measurementRect(_ measurement: RulerMeasurement) -> NSRect? {
         guard sides.contains(measurement.side), measurement.startPoints.isFinite, measurement.endPoints.isFinite else { return nil }
         let horizontal = measurement.side == .top || measurement.side == .bottom
-        let start = band + min(measurement.startPoints, measurement.endPoints) * settings.zoom.rawValue
-        let end = band + max(measurement.startPoints, measurement.endPoints) * settings.zoom.rawValue
+        let start = band + min(measurement.startPoints, measurement.endPoints)
+        let end = band + max(measurement.startPoints, measurement.endPoints)
         guard start.isFinite, end.isFinite, end > start else { return nil }
         let rect = horizontal
             ? NSRect(x: start, y: bounds.minY, width: end - start, height: bounds.height)
@@ -344,7 +344,7 @@ final class RulerCanvasView: NSView {
 
     private func markerLabel(_ marker: RulerMarker, offset: CGFloat, display: DisplayContext) -> (String, NSRect) {
         let value = RulerConversion.value(marker.points, settings.unit, display)
-        let step = RulerMath.majorStepValue(unit: settings.unit, zoom: settings.zoom, context: display)
+        let step = RulerMath.majorStepValue(unit: settings.unit, context: display)
         let precisionStep = abs(value - value.rounded()) < 0.0005 ? step : min(step, 0.001)
         let text = RulerMath.format(value, step: precisionStep)
         let font = RulerThemeStyle.style(for: settings.theme).markerFont
@@ -410,7 +410,7 @@ final class RulerCanvasView: NSView {
         let horizontal = side == .top || side == .bottom
         let rect = bandRect(side)
         let length = horizontal ? bounds.width : bounds.height
-        let ticks = RulerMath.ticks(lengthInPoints: length, unit: settings.unit, zoom: settings.zoom,
+        let ticks = RulerMath.ticks(lengthInPoints: length, unit: settings.unit,
                                     context: display, zeroInset: band)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: style.font,

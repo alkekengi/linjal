@@ -19,9 +19,9 @@ public struct Tick: Equatable, Sendable {
 }
 
 public enum RulerMath {
-    public static func majorStepValue(unit: RulerUnit, zoom: Zoom, context: DisplayContext,
+    public static func majorStepValue(unit: RulerUnit, context: DisplayContext,
                                       targetMajorSpacing: Double = 80) -> Double {
-        let pointsPerUnit = unit.pointsPerUnit(context) * zoom.rawValue
+        let pointsPerUnit = unit.pointsPerUnit(context)
         guard targetMajorSpacing.isFinite, targetMajorSpacing > 0,
               pointsPerUnit.isFinite, pointsPerUnit > 0 else { return 0 }
         let desired = targetMajorSpacing / pointsPerUnit
@@ -34,17 +34,17 @@ public enum RulerMath {
     }
 
     public static func ticks(
-        lengthInPoints: Double, unit: RulerUnit, zoom: Zoom, context: DisplayContext,
+        lengthInPoints: Double, unit: RulerUnit, context: DisplayContext,
         zeroInset: Double, targetMajorSpacing: Double = 80, minMinorSpacing: Double = 6,
         maxTicks: Int = 4096
     ) -> [Tick] {
-        let pointsPerUnit = unit.pointsPerUnit(context) * zoom.rawValue
+        let pointsPerUnit = unit.pointsPerUnit(context)
         guard lengthInPoints.isFinite, lengthInPoints >= 0, zeroInset.isFinite,
               targetMajorSpacing.isFinite, targetMajorSpacing > 0,
               minMinorSpacing.isFinite, minMinorSpacing >= 0, maxTicks > 0,
               pointsPerUnit.isFinite, pointsPerUnit > 0 else { return [] }
 
-        let majorStep = majorStepValue(unit: unit, zoom: zoom, context: context, targetMajorSpacing: targetMajorSpacing)
+        let majorStep = majorStepValue(unit: unit, context: context, targetMajorSpacing: targetMajorSpacing)
         guard majorStep.isFinite, majorStep > 0 else { return [] }
         let minorStep = majorStep / 5
         let useMinor = minorStep > 0 && minorStep * pointsPerUnit >= minMinorSpacing
@@ -68,9 +68,9 @@ public enum RulerMath {
         return result
     }
 
-    public static func value(at offsetInPoints: Double, unit: RulerUnit, zoom: Zoom,
+    public static func value(at offsetInPoints: Double, unit: RulerUnit,
                              context: DisplayContext, zeroInset: Double) -> Double {
-        (offsetInPoints - zeroInset) / (unit.pointsPerUnit(context) * zoom.rawValue)
+        (offsetInPoints - zeroInset) / unit.pointsPerUnit(context)
     }
 
     public static func precisionStep(for unit: RulerUnit) -> Double {

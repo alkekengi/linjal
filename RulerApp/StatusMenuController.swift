@@ -83,24 +83,6 @@ final class StatusMenuController: NSObject {
         themeItem.submenu = themes
         menu.addItem(themeItem)
 
-        let zoomMenu = NSMenu(title: "Scale (tick density)")
-        let explanation = NSMenuItem(title: "Changes tick spacing, not window size", action: nil, keyEquivalent: "")
-        explanation.isEnabled = false
-        zoomMenu.addItem(explanation)
-        for zoom in [0.25, 0.5, 1.0, 2.0, 4.0] {
-            let item = item("\(Int(zoom * 100))%", action: #selector(setZoom(_:)))
-            item.representedObject = zoom
-            item.state = settings.zoom.rawValue == zoom ? .on : .off
-            zoomMenu.addItem(item)
-        }
-        zoomMenu.addItem(.separator())
-        zoomMenu.addItem(item("Zoom In", action: #selector(zoomIn), key: "+"))
-        zoomMenu.addItem(item("Zoom Out", action: #selector(zoomOut), key: "-"))
-        zoomMenu.addItem(item("Reset Zoom", action: #selector(resetZoom), key: "0"))
-        let zoomItem = NSMenuItem(title: "Scale (tick density)", action: nil, keyEquivalent: "")
-        zoomItem.submenu = zoomMenu
-        menu.addItem(zoomItem)
-
         menu.addItem(.separator())
         menu.addItem(item("Clear Markers", action: #selector(clearMarkers)))
         menu.addItem(item("Clear Measurements", action: #selector(clearMeasurements)))
@@ -148,11 +130,6 @@ final class StatusMenuController: NSObject {
         controller.dispatch(.setTheme(theme))
     }
 
-    @objc private func setZoom(_ sender: NSMenuItem) {
-        guard let zoom = sender.representedObject as? Double else { return }
-        controller.dispatch(.setZoom(zoom))
-    }
-
     @objc private func toggleVisibility() { controller.toggleVisibility() }
     @objc private func toggleAlwaysVisible() { controller.dispatch(.toggleAlwaysVisible) }
     @objc private func toggleAppearInCapture() { controller.dispatch(.toggleAppearInCapture) }
@@ -163,8 +140,6 @@ final class StatusMenuController: NSObject {
             "Modes: Floating Panel, Full Screen (screen-pinned)",
             "Sides: top, bottom, left, right, toggled independently",
             "Units: px, pt, mm, cm, in",
-            "Scale: 25%, 50%, 100%, 200%, 400%, plus zoom in, out and reset",
-            "Scale changes tick density, not window size",
             "Markers: click to add, drag to move, clear all",
             "Drag measurements: drag along a ruler to measure a span",
             "Themes: Apple, Cyberpunk, Brutalism, Minimal, Windows Style, Cartoon Style, Architect Style, Invisible",
@@ -181,9 +156,6 @@ final class StatusMenuController: NSObject {
         NSApp.activate(ignoringOtherApps: true)
         _ = alert.runModal()
     }
-    @objc private func zoomIn() { controller.dispatch(.zoomIn) }
-    @objc private func zoomOut() { controller.dispatch(.zoomOut) }
-    @objc private func resetZoom() { controller.dispatch(.resetZoom) }
     @objc private func clearMarkers() { controller.dispatch(.clearMarkers) }
     @objc private func clearMeasurements() { controller.dispatch(.clearMeasurements) }
     @objc private func reset() { controller.dispatch(.reset) }
