@@ -213,6 +213,7 @@ final class RulerPanel: NSPanel {
 
     func update(settings: RulerSettings) {
         canvas.settings = settings
+        sharingType = settings.appearInCapture ? .readOnly : .none
         if mode != settings.mode { apply(mode: settings.mode) }
         canvas.mode = mode
         updateMouseState(force: true)

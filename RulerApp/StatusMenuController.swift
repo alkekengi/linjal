@@ -20,6 +20,9 @@ final class StatusMenuController: NSObject {
         let alwaysVisibleItem = item("Always Visible", action: #selector(toggleAlwaysVisible))
         alwaysVisibleItem.state = settings.alwaysVisible ? .on : .off
         menu.addItem(alwaysVisibleItem)
+        let captureItem = item("Show in Screenshots and Recordings", action: #selector(toggleAppearInCapture))
+        captureItem.state = settings.appearInCapture ? .on : .off
+        menu.addItem(captureItem)
         menu.addItem(.separator())
         menu.addItem(item("Supported Features...", action: #selector(showSupportedFeatures)))
         menu.addItem(.separator())
@@ -152,6 +155,7 @@ final class StatusMenuController: NSObject {
 
     @objc private func toggleVisibility() { controller.toggleVisibility() }
     @objc private func toggleAlwaysVisible() { controller.dispatch(.toggleAlwaysVisible) }
+    @objc private func toggleAppearInCapture() { controller.dispatch(.toggleAppearInCapture) }
     @objc private func addHorizontalRule() { controller.addRule(axis: .horizontal) }
     @objc private func addVerticalRule() { controller.addRule(axis: .vertical) }
     @objc private func showSupportedFeatures() {
@@ -167,7 +171,7 @@ final class StatusMenuController: NSObject {
             "Hover readout: live position under the pointer",
             "Hotkeys: Option+Shift+T show or hide, A attach side, H horizontal rule, V vertical rule, Delete removes selected marker",
             "Click-through: mouse events ignored outside ruler bands",
-            "Screen-capture exclusion: hidden from screenshots and screen recordings",
+            "Capture visibility: toggle to show the ruler in screenshots and screen recordings",
             "Always Visible: keep selected sides visible in Full Screen mode; turn off for screen-edge auto-hide"
         ]
         let alert = NSAlert()

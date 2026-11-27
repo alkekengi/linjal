@@ -249,4 +249,16 @@ final class RulerCoreTests: XCTestCase {
         legacy["measurements"] = "invalid"
         XCTAssertTrue(try JSONDecoder().decode(RulerSettings.self, from: JSONSerialization.data(withJSONObject: legacy)).measurements.isEmpty)
     }
+
+    func testCaptureVisibility() throws {
+        let defaults = RulerSettings()
+        XCTAssertFalse(defaults.appearInCapture)
+        let shown = RulerReducer.apply(.toggleAppearInCapture, to: defaults)
+        XCTAssertTrue(shown.appearInCapture)
+        XCTAssertFalse(RulerReducer.apply(.toggleAppearInCapture, to: shown).appearInCapture)
+        let data = try JSONEncoder().encode(shown)
+        XCTAssertTrue(try JSONDecoder().decode(RulerSettings.self, from: data).appearInCapture)
+        XCTAssertFalse(RulerReducer.apply(.reset, to: shown).appearInCapture)
+        XCTAssertFalse(try JSONDecoder().decode(RulerSettings.self, from: Data("{\"appearInCapture\":\"invalid\"}".utf8)).appearInCapture)
+    }
 }
