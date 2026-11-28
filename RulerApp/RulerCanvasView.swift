@@ -457,9 +457,8 @@ final class RulerCanvasView: NSView {
             context.setStrokeColor(color.withAlphaComponent(0.75).cgColor)
             context.setLineWidth(1.5)
             if horizontal {
-                let start = marker.side == .top ? bounds.minY : bounds.maxY
-                let end = marker.side == .top ? start + extent : start - extent
-                line(context, from: NSPoint(x: offset, y: start), to: NSPoint(x: offset, y: end))
+                let y = marker.side == .top ? bounds.minY + extent : bounds.maxY - extent
+                line(context, from: NSPoint(x: bounds.minX, y: y), to: NSPoint(x: bounds.maxX, y: y))
             } else {
                 let x = marker.side == .left ? bounds.minX + extent : bounds.maxX - extent
                 line(context, from: NSPoint(x: x, y: bounds.minY), to: NSPoint(x: x, y: bounds.maxY))
