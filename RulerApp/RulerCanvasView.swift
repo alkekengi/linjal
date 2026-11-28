@@ -461,9 +461,8 @@ final class RulerCanvasView: NSView {
                 let end = marker.side == .top ? start + extent : start - extent
                 line(context, from: NSPoint(x: offset, y: start), to: NSPoint(x: offset, y: end))
             } else {
-                let start = marker.side == .left ? bounds.minX : bounds.maxX
-                let end = marker.side == .left ? start + extent : start - extent
-                line(context, from: NSPoint(x: start, y: offset), to: NSPoint(x: end, y: offset))
+                let x = marker.side == .left ? bounds.minX + extent : bounds.maxX - extent
+                line(context, from: NSPoint(x: x, y: bounds.minY), to: NSPoint(x: x, y: bounds.maxY))
             }
             let (text, rect) = markerLabel(marker, offset: offset, display: display)
             context.clip(to: bandRect(marker.side))
