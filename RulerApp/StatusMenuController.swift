@@ -144,7 +144,8 @@ final class StatusMenuController: NSObject {
             "Drag measurements: Shift-drag along a ruler to measure a span",
             "Themes: Apple, Cyberpunk, Brutalism, Minimal, Windows Style, Cartoon Style, Architect Style, Invisible",
             "Hover readout: live position under the pointer",
-            "Hotkeys: Option+Shift+T show or hide, A attach side, H horizontal rule, V vertical rule, Delete removes selected marker",
+            "Hotkeys: Option+Shift+T show or hide, A attach side, H horizontal rule, V vertical rule",
+            "Ruler keyboard: hover or select a marker, then Tab cycles markers, arrow keys nudge, Delete removes, Escape exits",
             "Click-through: mouse events ignored outside ruler bands",
             "Capture visibility: toggle to show the ruler in screenshots and screen recordings",
             "Always Visible: keep selected sides visible in Full Screen mode; turn off for screen-edge auto-hide"

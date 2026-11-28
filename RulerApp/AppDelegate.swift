@@ -41,10 +41,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             attachSide: { controller.attachSideUnderCursor() },
             deleteMarker: { controller.deleteSelectedMarker() },
             addHorizontalRule: { controller.addRule(axis: .horizontal) },
-            addVerticalRule: { controller.addRule(axis: .vertical) }
+            addVerticalRule: { controller.addRule(axis: .vertical) },
+            nextMarker: { controller.selectNextMarker() },
+            moveLeft: { controller.nudgeSelectedMarker(axis: .horizontal, forward: false) },
+            moveRight: { controller.nudgeSelectedMarker(axis: .horizontal, forward: true) },
+            moveUp: { controller.nudgeSelectedMarker(axis: .vertical, forward: false) },
+            moveDown: { controller.nudgeSelectedMarker(axis: .vertical, forward: true) },
+            clearSelection: { controller.clearMarkerSelection() }
         )
         self.hotKeyController = hotKeyController
         hotKeyController.register()
-        controller.onSelectionChanged = { [weak hotKeyController] enabled in hotKeyController?.setDeleteEnabled(enabled) }
+        var selectionActive = false
+        var hoverActive = false
+        let syncKeys = { [weak hotKeyController] in
+            guard let hotKeyController else { return }
+            let active = selectionActive || hoverActive
+            hotKeyController.setRulerKeysEnabled(active)
+            hotKeyController.setDeleteEnabled(active)
+        }
+        controller.onSelectionChanged = { selected in
+            selectionActive = selected
+            syncKeys()
+        }
+        panel.onKeyboardContextChanged = { hovering in
+            hoverActive = hovering
+            syncKeys()
+        }
     }
 }

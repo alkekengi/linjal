@@ -10,6 +10,8 @@ final class RulerPanel: NSPanel {
     private var localMouseMonitor: Any?
     private var lastMousePoint: NSPoint?
     private var hoverSide: RulerSide?
+    private var keyboardContextActive = false
+    var onKeyboardContextChanged: ((Bool) -> Void)?
     private static let moveThresholdSquared: CGFloat = 0.25
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -87,7 +89,15 @@ final class RulerPanel: NSPanel {
         updateMouseState(force: true)
     }
 
+    private func syncKeyboardContext() {
+        let active = isVisible && (hoverSide != nil || canvas.selectedMarkerID != nil)
+        guard active != keyboardContextActive else { return }
+        keyboardContextActive = active
+        onKeyboardContextChanged?(active)
+    }
+
     private func updateMouseState(force: Bool = false) {
+        defer { syncKeyboardContext() }
         guard isVisible else {
             if !ignoresMouseEvents { ignoresMouseEvents = true }
             if canvas.hoverPoint != nil {

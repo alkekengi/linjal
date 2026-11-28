@@ -73,6 +73,30 @@ final class RulerController {
         dispatch(.removeMarker(id: id))
     }
 
+    func selectNextMarker() {
+        let ordered = settings.markers.sorted { first, second in
+            if first.side.rawValue != second.side.rawValue { return first.side.rawValue < second.side.rawValue }
+            return first.points < second.points
+        }
+        guard !ordered.isEmpty else { return }
+        let current = ordered.firstIndex { $0.id == selectedMarkerID } ?? -1
+        selectMarker(ordered[(current + 1) % ordered.count].id)
+    }
+
+    func nudgeSelectedMarker(axis: RuleAxis, forward: Bool) {
+        guard let id = selectedMarkerID,
+              let marker = settings.markers.first(where: { $0.id == id }) else { return }
+        let horizontal = marker.side == .top || marker.side == .bottom
+        guard (axis == .horizontal) == horizontal else { return }
+        let display = DisplayContext(pixelsPerPoint: Double(NSScreen.main?.backingScaleFactor ?? 2))
+        let step = RulerMath.precisionStep(for: settings.unit) * settings.unit.pointsPerUnit(display)
+        dispatch(.moveMarker(id: id, pointsDelta: forward ? step : -step))
+    }
+
+    func clearMarkerSelection() {
+        selectMarker(nil)
+    }
+
     func attachSideUnderCursor() {
         guard let side = panel?.sideUnderMouse() else { return }
         dispatch(.attachSide(side))
