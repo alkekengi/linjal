@@ -90,6 +90,8 @@ public enum RulerCommand: Equatable, Sendable {
     case removeMarker(id: UUID), moveMarker(id: UUID, pointsDelta: Double), clearMarkers
     case addMeasurement(side: RulerSide, startPoints: Double, endPoints: Double)
     case removeMeasurement(id: UUID), clearMeasurements
+    case clearLines(sides: Set<RulerSide>)
+    case clearAllAnnotations
 }
 
 public enum RulerReducer {
@@ -133,6 +135,12 @@ public enum RulerReducer {
                                                         endPoints: end, colorIndex: result.measurements.count % 6))
         case .removeMeasurement(let id): result.measurements.removeAll { $0.id == id }
         case .clearMeasurements: result.measurements.removeAll()
+        case .clearLines(let sides):
+            result.markers.removeAll { sides.contains($0.side) }
+            result.measurements.removeAll { sides.contains($0.side) }
+        case .clearAllAnnotations:
+            result.markers.removeAll()
+            result.measurements.removeAll()
         case .reset: result = RulerSettings()
         }
         return result

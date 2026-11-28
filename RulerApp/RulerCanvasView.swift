@@ -3,13 +3,26 @@ import RulerCore
 
 @MainActor
 final class RulerCanvasView: NSView {
+    private struct MarkerDrag {
+        enum Direction {
+            case pending(start: NSPoint)
+            case alongRuler
+            case intoCanvas
+        }
+
+        let id: UUID
+        var direction: Direction
+    }
+
     private let band: CGFloat = 20
     private let handleSize: CGFloat = 24
+    private let markerDragThreshold: CGFloat = 6
     private var dragStart: NSPoint?
     private var startFrame: NSRect?
     private var resizing = false
     private var didDrag = false
-    private var draggingMarkerID: UUID?
+    private var markerDrag: MarkerDrag? { didSet { needsDisplay = true } }
+    private var markerExtents: [UUID: CGFloat] = [:]
     private var measurementStartPoint: NSPoint?
     private var draftMeasurement: RulerMeasurement? { didSet { needsDisplay = true } }
     var onAddMarker: ((RulerSide, Double) -> UUID?)?
@@ -17,7 +30,15 @@ final class RulerCanvasView: NSView {
     var onRemoveMeasurement: ((UUID) -> Void)?
     var onSelectMarker: ((UUID?) -> Void)?
     var onMoveMarker: ((UUID, Double) -> Void)?
-    var settings = RulerSettings() { didSet { needsDisplay = true } }
+    var settings = RulerSettings() {
+        didSet {
+            if !markerExtents.isEmpty, settings.markers.count < oldValue.markers.count {
+                let markerIDs = Set(settings.markers.map(\.id))
+                markerExtents = markerExtents.filter { markerIDs.contains($0.key) }
+            }
+            needsDisplay = true
+        }
+    }
     var mode: RulerMode = .screenPinned { didSet { needsDisplay = true } }
     var sides: Set<RulerSide> = [.top, .left] { didSet { needsDisplay = true } }
     var selectedMarkerID: UUID? { didSet { needsDisplay = true } }
@@ -77,6 +98,7 @@ final class RulerCanvasView: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         didDrag = false
+        markerDrag = nil
         resizing = mode == .floating && handle.contains(point)
         if mode == .floating && (resizing || badgeRects.contains(where: { $0.contains(point) })) {
             dragStart = NSEvent.mouseLocation
@@ -86,7 +108,7 @@ final class RulerCanvasView: NSView {
             startFrame = nil
             guard let side = side(at: point) else { return }
             if let marker = marker(at: point) {
-                draggingMarkerID = marker.id
+                markerDrag = MarkerDrag(id: marker.id, direction: .alongRuler)
                 onSelectMarker?(marker.id)
             } else {
                 let position = markerPosition(at: point, side: side)
@@ -97,7 +119,7 @@ final class RulerCanvasView: NSView {
                                                         endPoints: position, colorIndex: settings.measurements.count % 6)
                 } else {
                     let id = onAddMarker?(side, position)
-                    draggingMarkerID = id
+                    markerDrag = id.map { MarkerDrag(id: $0, direction: .pending(start: point)) }
                     onSelectMarker?(id)
                 }
             }
@@ -111,10 +133,8 @@ final class RulerCanvasView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if let id = draggingMarkerID, let marker = settings.markers.first(where: { $0.id == id }) {
-            let point = convert(event.locationInWindow, from: nil)
-            let position = markerPosition(at: point, side: marker.side)
-            onMoveMarker?(id, position - marker.points)
+        if markerDrag != nil {
+            updateMarkerDrag(at: convert(event.locationInWindow, from: nil))
             return
         }
         if let start = measurementStartPoint, var draft = draftMeasurement {
@@ -156,9 +176,53 @@ final class RulerCanvasView: NSView {
                 onSelectMarker?(id)
             }
         }
-        draggingMarkerID = nil
+        switch markerDrag?.direction {
+        case .pending, .intoCanvas:
+            updateMarkerDrag(at: convert(event.locationInWindow, from: nil), finishing: true)
+        case .alongRuler, nil:
+            break
+        }
+        markerDrag = nil
         dragStart = nil
         startFrame = nil
+    }
+
+    private func updateMarkerDrag(at point: NSPoint, finishing: Bool = false) {
+        guard var drag = markerDrag,
+              let marker = settings.markers.first(where: { $0.id == drag.id }) else { return }
+        let side = marker.side
+        let horizontal = side == .top || side == .bottom
+        let depth = inwardDepth(at: point, from: side)
+        if case .pending(let start) = drag.direction {
+            let along = abs(horizontal ? point.x - start.x : point.y - start.y)
+            let inward = depth - inwardDepth(at: start, from: side)
+            if inward >= markerDragThreshold, inward > along, depth > band {
+                drag.direction = .intoCanvas
+            } else if (along >= markerDragThreshold && along >= inward) || (finishing && along > 0) {
+                drag.direction = .alongRuler
+            } else {
+                return
+            }
+            markerDrag = drag
+        }
+
+        if case .intoCanvas = drag.direction {
+            let length = horizontal ? bounds.height : bounds.width
+            markerExtents[marker.id] = min(max(depth, 0), length)
+            needsDisplay = true
+        } else {
+            let position = markerPosition(at: point, side: side)
+            onMoveMarker?(marker.id, position - marker.points)
+        }
+    }
+
+    private func inwardDepth(at point: NSPoint, from side: RulerSide) -> CGFloat {
+        switch side {
+        case .top: point.y - bounds.minY
+        case .bottom: bounds.maxY - point.y
+        case .left: point.x - bounds.minX
+        case .right: bounds.maxX - point.x
+        }
     }
 
     func markerPosition(at point: NSPoint, side: RulerSide) -> Double {
@@ -381,6 +445,11 @@ final class RulerCanvasView: NSView {
             let colors = style.markerColors
             let color = colors[((marker.colorIndex % colors.count) + colors.count) % colors.count]
             let horizontal = marker.side == .top || marker.side == .bottom
+            let length = horizontal ? bounds.height : bounds.width
+            var extent = min(markerExtents[marker.id] ?? length, length)
+            if let drag = markerDrag, drag.id == marker.id, case .pending = drag.direction {
+                extent = min(band, length)
+            }
             context.saveGState()
             context.addRect(bounds)
             for rect in badgeRects { context.addRect(rect) }
@@ -388,9 +457,13 @@ final class RulerCanvasView: NSView {
             context.setStrokeColor(color.withAlphaComponent(0.75).cgColor)
             context.setLineWidth(1.5)
             if horizontal {
-                line(context, from: NSPoint(x: offset, y: bounds.minY), to: NSPoint(x: offset, y: bounds.maxY))
+                let start = marker.side == .top ? bounds.minY : bounds.maxY
+                let end = marker.side == .top ? start + extent : start - extent
+                line(context, from: NSPoint(x: offset, y: start), to: NSPoint(x: offset, y: end))
             } else {
-                line(context, from: NSPoint(x: bounds.minX, y: offset), to: NSPoint(x: bounds.maxX, y: offset))
+                let start = marker.side == .left ? bounds.minX : bounds.maxX
+                let end = marker.side == .left ? start + extent : start - extent
+                line(context, from: NSPoint(x: start, y: offset), to: NSPoint(x: end, y: offset))
             }
             let (text, rect) = markerLabel(marker, offset: offset, display: display)
             context.clip(to: bandRect(marker.side))

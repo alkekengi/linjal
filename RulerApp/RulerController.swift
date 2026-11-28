@@ -60,6 +60,22 @@ final class RulerController {
         dispatch(.removeMeasurement(id: id))
     }
 
+    func clearLines(axis: RuleAxis) {
+        let sides: Set<RulerSide> = switch axis {
+        case .horizontal: [.top, .bottom]
+        case .vertical: [.left, .right]
+        }
+        dispatch(.clearLines(sides: sides))
+    }
+
+    func clearOverlays() {
+        dispatch(.clearMeasurements)
+    }
+
+    func clearAllAnnotations() {
+        dispatch(.clearAllAnnotations)
+    }
+
     func selectMarker(_ id: UUID?) {
         guard selectedMarkerID != id else { return }
         selectedMarkerID = id

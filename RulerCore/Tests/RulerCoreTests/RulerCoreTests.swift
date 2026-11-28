@@ -235,6 +235,32 @@ final class RulerCoreTests: XCTestCase {
         XCTAssertTrue(try JSONDecoder().decode(RulerSettings.self, from: JSONSerialization.data(withJSONObject: legacy)).measurements.isEmpty)
     }
 
+    func testClearActionsPreserveRemainingAnnotationsAndSettings() {
+        var settings = RulerSettings(mode: .floating, sides: [.left], unit: .mm,
+                                     theme: .minimal, alwaysVisible: false, appearInCapture: true)
+        for side in RulerSide.allCases {
+            settings = RulerReducer.apply(.addMarker(side: side, points: 30), to: settings)
+            settings = RulerReducer.apply(.addMeasurement(side: side, startPoints: 10, endPoints: 20), to: settings)
+        }
+
+        let cases: [(command: RulerCommand, markerSides: [RulerSide], measurementSides: [RulerSide])] = [
+            (.clearLines(sides: [.top, .bottom]), [.left, .right], [.left, .right]),
+            (.clearLines(sides: [.left, .right]), [.top, .bottom], [.top, .bottom]),
+            (.clearMeasurements, RulerSide.allCases, []),
+            (.clearAllAnnotations, [], [])
+        ]
+
+        for (command, markerSides, measurementSides) in cases {
+            var expected = settings
+            expected.markers = settings.markers.filter { markerSides.contains($0.side) }
+            expected.measurements = settings.measurements.filter { measurementSides.contains($0.side) }
+
+            let result = RulerReducer.apply(command, to: settings)
+            XCTAssertEqual(result, expected, "\(command)")
+            XCTAssertEqual(RulerReducer.apply(command, to: result), expected, "Repeated \(command)")
+        }
+    }
+
     func testCaptureVisibility() throws {
         let defaults = RulerSettings()
         XCTAssertFalse(defaults.appearInCapture)

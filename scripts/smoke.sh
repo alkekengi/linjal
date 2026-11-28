@@ -263,7 +263,7 @@ else
   FAILURES=$((FAILURES+1))
 fi
 assert_count 0
-menu_click "" "Clear Measurements" ""
+menu_click Clear Overlays x
 if python3 - <<'PY'
 import json, os, plistlib, subprocess
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))

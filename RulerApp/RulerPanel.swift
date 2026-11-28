@@ -4,22 +4,29 @@ import RulerCore
 @MainActor
 final class RulerPanel: NSPanel {
     private let canvas = RulerCanvasView()
+    private let autosaveName: String?
     private var floatingFrame: NSRect
-    private var mode: RulerMode = .floating
-    private var globalMouseMonitor: Any?
-    private var localMouseMonitor: Any?
+    private var pinnedDisplayID: UInt32?
+    private var pinnedDisplayFrame: NSRect?
     private var lastMousePoint: NSPoint?
     private var hoverSide: RulerSide?
-    private var keyboardContextActive = false
-    var onKeyboardContextChanged: ((Bool) -> Void)?
+    weak var rulerManager: FloatingRulerManager?
     private static let moveThresholdSquared: CGFloat = 0.25
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    var settings: RulerSettings { canvas.settings }
+    var selectedMarkerID: UUID? { canvas.selectedMarkerID }
+    var isHoveringBand: Bool { hoverSide != nil }
+    private var mode: RulerMode { canvas.mode }
 
-    init() {
-        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = NSSize(width: min(900, visible.width - 40), height: min(620, visible.height - 40))
-        let origin = NSPoint(x: visible.minX + 20, y: visible.maxY - size.height - 20)
+    init(on display: NSScreen? = nil, autosaveName: String? = "RulerOverlay", offset: CGFloat = 0) {
+        self.autosaveName = autosaveName
+        let visible = (display ?? Self.defaultDisplay)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = NSSize(width: min(900, max(1, visible.width - 40)),
+                          height: min(620, max(1, visible.height - 40)))
+        let origin = NSPoint(x: min(visible.minX + 20 + offset, visible.maxX - size.width),
+                             y: max(visible.minY, visible.maxY - size.height - 20 - offset))
         floatingFrame = NSRect(origin: origin, size: size)
         super.init(contentRect: floatingFrame,
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -29,21 +36,25 @@ final class RulerPanel: NSPanel {
         backgroundColor = .clear
         sharingType = .none
         hasShadow = true
+        isReleasedWhenClosed = false
         isMovableByWindowBackground = false
         ignoresMouseEvents = true
         minSize = NSSize(width: 320, height: 260)
         contentView = canvas
-        setFrameAutosaveName("RulerOverlay")
-        setFrameUsingName("RulerOverlay")
-        clampToVisibleScreen()
-        floatingFrame = frame
+        canvas.mode = .floating
+        if frame != floatingFrame { setFrame(floatingFrame, display: false) }
+        if let autosaveName {
+            setFrameAutosaveName(autosaveName)
+            setFrameUsingName(autosaveName, force: true)
+            clampToVisibleScreen()
+            floatingFrame = frame
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(windowGeometryChanged),
                                                name: NSWindow.didMoveNotification, object: self)
         NotificationCenter.default.addObserver(self, selector: #selector(windowGeometryChanged),
                                                name: NSWindow.didResizeNotification, object: self)
-        installMouseMonitors()
     }
 
     func setMarkerHandlers(add: @escaping (RulerSide, Double) -> UUID?,
@@ -53,7 +64,11 @@ final class RulerPanel: NSPanel {
         canvas.onMoveMarker = move
     }
 
-    func selectMarker(_ id: UUID?) { canvas.selectedMarkerID = id }
+    func selectMarker(_ id: UUID?) {
+        guard canvas.selectedMarkerID != id else { return }
+        canvas.selectedMarkerID = id
+        rulerManager?.panelSelectionDidChange(self)
+    }
 
     func setMeasurementHandler(add: @escaping (RulerSide, Double, Double) -> Void) {
         canvas.onAddMeasurement = add
@@ -63,50 +78,16 @@ final class RulerPanel: NSPanel {
         canvas.onRemoveMeasurement = remove
     }
 
-    private func installMouseMonitors() {
-        let types: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseUp, .rightMouseUp, .otherMouseUp]
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: types) { [weak self] event in
-            MainActor.assumeIsolated { self?.updateMouseState(force: event.type != .mouseMoved) }
-        }
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: types) { [weak self] event in
-            MainActor.assumeIsolated { self?.updateMouseState(force: event.type != .mouseMoved) }
-            return event
-        }
-    }
-
-    private func removeMouseMonitors() {
-        if let globalMouseMonitor {
-            NSEvent.removeMonitor(globalMouseMonitor)
-            self.globalMouseMonitor = nil
-        }
-        if let localMouseMonitor {
-            NSEvent.removeMonitor(localMouseMonitor)
-            self.localMouseMonitor = nil
-        }
-    }
-
     @objc private func windowGeometryChanged() {
-        updateMouseState(force: true)
+        refreshMouseState(force: true)
+        rulerManager?.syncKeyboardContext()
     }
 
-    private func syncKeyboardContext() {
-        let active = isVisible && (hoverSide != nil || canvas.selectedMarkerID != nil)
-        guard active != keyboardContextActive else { return }
-        keyboardContextActive = active
-        onKeyboardContextChanged?(active)
-    }
-
-    private func updateMouseState(force: Bool = false) {
-        defer { syncKeyboardContext() }
+    func refreshMouseState(at screenPoint: NSPoint = NSEvent.mouseLocation, force: Bool = false) {
         guard isVisible else {
-            if !ignoresMouseEvents { ignoresMouseEvents = true }
-            if canvas.hoverPoint != nil {
-                canvas.hoverPoint = nil
-                hoverSide = nil
-            }
+            ignoreMouse()
             return
         }
-        let screenPoint = NSEvent.mouseLocation
         guard NSEvent.pressedMouseButtons == 0 else { return }
         if !force, let previous = lastMousePoint {
             let dx = screenPoint.x - previous.x
@@ -114,30 +95,20 @@ final class RulerPanel: NSPanel {
             if dx * dx + dy * dy <= Self.moveThresholdSquared { return }
         }
         lastMousePoint = screenPoint
-        if mode == .floating {
-            applyRevealedMask(Self.mask(of: canvas.settings.sides))
-            if !frame.contains(screenPoint) {
-                if canvas.hoverPoint != nil {
-                    canvas.hoverPoint = nil
-                    hoverSide = nil
-                }
-                if !ignoresMouseEvents { ignoresMouseEvents = true }
-                return
-            }
+        let mask: UInt8
+        if mode == .floating || settings.alwaysVisible {
+            mask = Self.mask(of: settings.sides)
+        } else if pinnedDisplayFrame?.contains(screenPoint) == true {
+            mask = Self.edgeMask(for: settings.sides, point: screenPoint, frame: frame)
         } else {
-            let mask = canvas.settings.alwaysVisible
-                ? Self.mask(of: canvas.settings.sides)
-                : Self.edgeMask(for: canvas.settings.sides, point: screenPoint, frame: frame)
-            applyRevealedMask(mask)
-            if mask == 0 {
-                if !ignoresMouseEvents { ignoresMouseEvents = true }
-                if canvas.hoverPoint != nil {
-                    canvas.hoverPoint = nil
-                    hoverSide = nil
-                }
-                return
-            }
+            mask = 0
         }
+        applyRevealedMask(mask)
+        guard frame.contains(screenPoint), mode == .floating || mask != 0 else {
+            ignoreMouse()
+            return
+        }
+
         let point = canvas.convert(convertPoint(fromScreen: screenPoint), from: nil)
         let hoveredSide = canvas.side(at: point)
         let ignore = hoveredSide == nil && !canvas.acceptsMouse(at: point)
@@ -150,17 +121,25 @@ final class RulerPanel: NSPanel {
             }
             canvas.hoverPoint = point
             hoverSide = hoveredSide
-        } else if canvas.hoverPoint != nil {
-            canvas.hoverPoint = nil
-            hoverSide = nil
+        } else {
+            clearHover()
         }
+    }
+
+    private func ignoreMouse() {
+        if !ignoresMouseEvents { ignoresMouseEvents = true }
+        clearHover()
+    }
+
+    private func clearHover() {
+        if canvas.hoverPoint != nil { canvas.hoverPoint = nil }
+        hoverSide = nil
     }
 
     private func applyRevealedMask(_ mask: UInt8) {
         guard Self.mask(of: canvas.sides) != mask else { return }
         canvas.sides = Self.set(from: mask)
-        canvas.hoverPoint = nil
-        hoverSide = nil
+        clearHover()
         if let id = canvas.selectedMarkerID,
            let marker = canvas.settings.markers.first(where: { $0.id == id }),
            mask & marker.side.mask == 0 {
@@ -200,12 +179,12 @@ final class RulerPanel: NSPanel {
     func setVisible(_ visible: Bool) {
         if visible {
             orderFrontRegardless()
-            if globalMouseMonitor == nil { installMouseMonitors() }
         } else {
             orderOut(nil)
-            removeMouseMonitors()
+            if selectedMarkerID != nil { canvas.onSelectMarker?(nil) }
         }
-        updateMouseState(force: true)
+        refreshMouseState(force: true)
+        rulerManager?.panelVisibilityDidChange(self, visible: visible)
     }
 
     func sideUnderMouse() -> RulerSide? {
@@ -222,54 +201,92 @@ final class RulerPanel: NSPanel {
     }
 
     func update(settings: RulerSettings) {
+        guard canvas.settings != settings || mode != settings.mode else { return }
         canvas.settings = settings
         sharingType = settings.appearInCapture ? .readOnly : .none
         if mode != settings.mode { apply(mode: settings.mode) }
-        canvas.mode = mode
-        updateMouseState(force: true)
+        refreshMouseState(force: true)
+        rulerManager?.panelSettingsDidChange(self)
     }
 
-    func apply(mode newMode: RulerMode) {
-        guard mode != newMode else { return }
+    private func apply(mode newMode: RulerMode) {
+        canvas.mode = newMode
         if newMode == .screenPinned {
             floatingFrame = frame
-            saveFrame(usingName: "RulerOverlay")
-            setFrameAutosaveName("")
-            mode = newMode
+            if let autosaveName {
+                saveFrame(usingName: autosaveName)
+                setFrameAutosaveName("")
+            }
             hasShadow = false
             refreshPinnedFrame()
         } else {
-            mode = newMode
+            pinnedDisplayID = nil
+            pinnedDisplayFrame = nil
             setFrame(floatingFrame, display: true)
             clampToVisibleScreen()
             floatingFrame = frame
-            setFrameAutosaveName("RulerOverlay")
+            if let autosaveName { setFrameAutosaveName(autosaveName) }
             hasShadow = true
         }
-        canvas.mode = mode
+    }
+
+    func targetPinnedDisplay(_ display: NSScreen) {
+        pinnedDisplayID = Self.displayID(display)
+        if mode == .screenPinned {
+            refreshPinnedFrame()
+            windowGeometryChanged()
+        }
     }
 
     @objc private func screenParametersChanged() {
         if mode == .screenPinned {
             refreshPinnedFrame()
-            updateMouseState(force: true)
+        } else {
+            clampToVisibleScreen()
         }
+        windowGeometryChanged()
     }
 
     private func refreshPinnedFrame() {
-        guard let visible = NSScreen.main?.visibleFrame else { return }
-        setFrame(visible, display: true)
+        let pinned = pinnedDisplayID.flatMap { id in
+            NSScreen.screens.first { Self.displayID($0) == id }
+        }
+        guard let display = pinned ?? connectedWindowDisplay ?? Self.defaultDisplay else {
+            pinnedDisplayFrame = nil
+            return
+        }
+        pinnedDisplayID = Self.displayID(display)
+        pinnedDisplayFrame = display.frame
+        let visible = display.visibleFrame
+        if frame != visible { setFrame(visible, display: true) }
         canvas.needsDisplay = true
     }
 
     private func clampToVisibleScreen() {
-        guard let visible = NSScreen.main?.visibleFrame else { return }
+        guard let visible = (connectedWindowDisplay ?? Self.defaultDisplay)?.visibleFrame else { return }
         var adjusted = frame
         adjusted.size.width = min(adjusted.width, visible.width)
         adjusted.size.height = min(adjusted.height, visible.height)
         adjusted.origin.x = min(max(adjusted.minX, visible.minX), visible.maxX - adjusted.width)
         adjusted.origin.y = min(max(adjusted.minY, visible.minY), visible.maxY - adjusted.height)
-        setFrame(adjusted, display: false)
+        if frame != adjusted { setFrame(adjusted, display: false) }
+    }
+
+    private var connectedWindowDisplay: NSScreen? {
+        guard let screen, let id = Self.displayID(screen) else { return nil }
+        return NSScreen.screens.first { Self.displayID($0) == id }
+    }
+
+    static func display(at point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
+    private static var defaultDisplay: NSScreen? {
+        display(at: NSEvent.mouseLocation) ?? NSScreen.screens.first
+    }
+
+    private static func displayID(_ display: NSScreen) -> UInt32? {
+        (display.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 }
 
