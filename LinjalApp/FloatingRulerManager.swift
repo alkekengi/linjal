@@ -1,5 +1,5 @@
 import AppKit
-import RulerCore
+import LinjalCore
 
 @MainActor
 final class FloatingRulerManager {

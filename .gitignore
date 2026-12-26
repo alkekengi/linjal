@@ -1,5 +1,5 @@
 .build/
-RulerOverlay.xcodeproj/
+Linjal.xcodeproj/
 DerivedData/
 *.xcuserstate
 dist/

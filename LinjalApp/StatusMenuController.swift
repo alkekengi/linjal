@@ -1,5 +1,5 @@
 import AppKit
-import RulerCore
+import LinjalCore
 
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
@@ -140,7 +140,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         clearItem.submenu = clearMenu
         menu.addItem(clearItem)
         menu.addItem(item("Reset Settings", action: #selector(reset)))
-        menu.addItem(item("Quit RulerOverlay", action: #selector(quit), key: "q"))
+        menu.addItem(item("Quit Linjal", action: #selector(quit), key: "q"))
         return menu
     }
 

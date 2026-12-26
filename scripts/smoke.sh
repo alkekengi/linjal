@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(dirname "$(dirname "$0")")"
-APP="$(xcodebuild -project "$ROOT/RulerOverlay.xcodeproj" -scheme RulerOverlay -configuration Debug -showBuildSettings -json | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["TARGET_BUILD_DIR"] + "/" + s["FULL_PRODUCT_NAME"])')"
+APP="$(xcodebuild -project "$ROOT/Linjal.xcodeproj" -scheme Linjal -configuration Debug -showBuildSettings -json | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["TARGET_BUILD_DIR"] + "/" + s["FULL_PRODUCT_NAME"])')"
 DOMAIN="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist")"
 export DOMAIN
 BACKUP="$(mktemp "$ROOT/.smoke-defaults.XXXXXX")"
@@ -10,7 +10,7 @@ FAILURES=0
 BACKUP_READY=0
 
 cleanup() {
-  pkill -x RulerOverlay 2>/dev/null || true
+  pkill -x Linjal 2>/dev/null || true
   if [ "$BACKUP_READY" = 1 ]; then
     if [ -s "$BACKUP" ]; then defaults import "$DOMAIN" "$BACKUP"; else defaults delete "$DOMAIN" 2>/dev/null || true; fi
   fi
@@ -88,7 +88,7 @@ on run argv
   set submenu to item 1 of argv
   set itemName to item 2 of argv
   set flag to item 3 of argv
-  tell application "System Events" to tell process "RulerOverlay"
+  tell application "System Events" to tell process "Linjal"
     if flag is "" then
       click menu item itemName of menu 1 of menu bar item "Ruler" of menu bar 1
     else
@@ -157,11 +157,11 @@ EOF
 }
 
 window_exists() {
-osascript -e 'tell application "System Events" to tell process "RulerOverlay" to return exists window 1' 2>/dev/null || echo false
+osascript -e 'tell application "System Events" to tell process "Linjal" to return exists window 1' 2>/dev/null || echo false
 }
 
 echo "SMOKE start"
-pkill -x RulerOverlay || true
+pkill -x Linjal || true
 sleep 1
 defaults export "$DOMAIN" "$BACKUP" 2>/dev/null || true
 BACKUP_READY=1
@@ -171,7 +171,7 @@ for attempt in 1 2 3; do
 done
 sleep 2
 
-pgrep -x RulerOverlay >/dev/null && echo "PASS launch" || { echo "FAIL launch"; exit 1; }
+pgrep -x Linjal >/dev/null && echo "PASS launch" || { echo "FAIL launch"; exit 1; }
 assert_field mode screenPinned
 assert_field sides left,top
 assert_field theme apple
@@ -323,17 +323,17 @@ assert_field mode floating
 mouse_action move 800 500
 sleep 0.4
 target=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null || echo unknown)
-[ "$target" != "RulerOverlay" ] && echo "PASS floating click-through frontmost=$target" || { echo "FAIL floating click-through"; FAILURES=$((FAILURES+1)); }
+[ "$target" != "Linjal" ] && echo "PASS floating click-through frontmost=$target" || { echo "FAIL floating click-through"; FAILURES=$((FAILURES+1)); }
 
 menu_click Mode "Full Screen" x
 assert_field mode screenPinned
-pkill -x RulerOverlay || true
+pkill -x Linjal || true
 sleep 1
 for attempt in 1 2 3; do
   open "$APP" >/dev/null 2>&1 && break || sleep 1
 done
 sleep 2
-pgrep -x RulerOverlay >/dev/null && echo "PASS relaunch" || { echo "FAIL relaunch"; FAILURES=$((FAILURES+1)); }
+pgrep -x Linjal >/dev/null && echo "PASS relaunch" || { echo "FAIL relaunch"; FAILURES=$((FAILURES+1)); }
 assert_field mode screenPinned
 assert_field sides top
 assert_field theme apple

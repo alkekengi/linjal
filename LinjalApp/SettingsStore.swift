@@ -1,5 +1,5 @@
 import Foundation
-import RulerCore
+import LinjalCore
 
 @MainActor
 final class SettingsStore {

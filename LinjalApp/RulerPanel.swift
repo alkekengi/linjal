@@ -1,5 +1,5 @@
 import AppKit
-import RulerCore
+import LinjalCore
 
 @MainActor
 final class RulerPanel: NSPanel {
@@ -19,7 +19,7 @@ final class RulerPanel: NSPanel {
     var isHoveringBand: Bool { hoverSide != nil }
     private var mode: RulerMode { canvas.mode }
 
-    init(on display: NSScreen? = nil, autosaveName: String? = "RulerOverlay", offset: CGFloat = 0) {
+    init(on display: NSScreen? = nil, autosaveName: String? = "Linjal", offset: CGFloat = 0) {
         self.autosaveName = autosaveName
         let visible = (display ?? Self.defaultDisplay)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)

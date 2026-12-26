@@ -1,8 +1,8 @@
 import Foundation
 import XCTest
-@testable import RulerCore
+@testable import LinjalCore
 
-final class RulerCoreTests: XCTestCase {
+final class LinjalCoreTests: XCTestCase {
     let display = DisplayContext(pixelsPerPoint: 2)
 
     func testConversions() {

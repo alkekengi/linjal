@@ -1,5 +1,5 @@
 import AppKit
-import RulerCore
+import LinjalCore
 
 enum RuleAxis {
     case horizontal, vertical
