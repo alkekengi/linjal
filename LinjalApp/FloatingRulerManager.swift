@@ -237,7 +237,8 @@ final class FloatingRulerManager {
             color: { [weak self, weak panel] id, color in
                 guard let panel else { return }
                 self?.dispatch(.setGuideColor(id: id, color: color), in: panel)
-            }
+            },
+            toggleLock: { [weak self] in self?.controller.dispatch(.toggleGuidesLocked) }
         )
         panel.setMeasurementHandler { [weak self, weak panel] side, start, end in
             guard let panel else { return }
