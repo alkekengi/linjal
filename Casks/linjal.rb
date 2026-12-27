@@ -1,6 +1,6 @@
 cask "linjal" do
-  version "1.0"
-  sha256 "54b45f5d2fcfa36802839346e5175002480a8d8aa6b7573f63e9e55526f3e60d"
+  version "1.0.1"
+  sha256 "607ea22fbca15345644bfb670dccfe4a24bc9c43487395c8d076e55f0c95034c"
 
   url "https://github.com/alkekengi/linjal/releases/download/v#{version}/Linjal-#{version}.zip"
   name "Linjal"
