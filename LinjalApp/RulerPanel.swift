@@ -99,8 +99,10 @@ final class RulerPanel: NSPanel {
     }
 
     func setGuideHandlers(add: @escaping (UUID, GuideAxis, Double) -> Void,
-                          move: @escaping (UUID, Double) -> Void, remove: @escaping (UUID) -> Void, color: @escaping (UUID, Int) -> Void) {
+                          move: @escaping (UUID, Double) -> Void, remove: @escaping (UUID) -> Void, color: @escaping (UUID, Int) -> Void,
+                          toggleLock: @escaping () -> Void) {
         canvas.onColorGuide = color
+        canvas.onToggleGuidesLocked = toggleLock
         canvas.onAddGuide = add
         canvas.onMoveGuide = move
         canvas.onRemoveGuide = remove

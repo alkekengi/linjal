@@ -72,7 +72,7 @@ You need macOS 13 or later and a Mac with Apple silicon. There is no version for
 |---|---|
 | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>H</kbd> | Horizontal guide under the pointer |
 | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>V</kbd> | Vertical guide under the pointer |
-| <kbd>⌥</kbd><kbd>⇧</kbd><kbd>L</kbd> | Lock or unlock guides |
+| <kbd>⌥</kbd><kbd>⇧</kbd><kbd>L</kbd> | Lock or unlock guides. Or right-click a ruler |
 | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>G</kbd> | Show or hide guides |
 | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd> | Show or hide everything |
 | <kbd>⌥</kbd><kbd>⇧</kbd><kbd>A</kbd> | Keep only the ruler under the pointer |

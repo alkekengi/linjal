@@ -19,6 +19,8 @@ final class RulerCanvasView: NSView {
     private let handleSize: CGFloat = 24
     private let borderGrip: CGFloat = 7
     private let dragThreshold: CGFloat = 4
+    /// Room for the padlock in the label of a locked guide.
+    private let lockSize: CGFloat = 10
     private var dragStart: NSPoint?
     private var startFrame: NSRect?
     private var resizing = false
@@ -46,6 +48,7 @@ final class RulerCanvasView: NSView {
     var onMoveGuide: ((UUID, Double) -> Void)?
     var onRemoveGuide: ((UUID) -> Void)?
     var onColorGuide: ((UUID, Int) -> Void)?
+    var onToggleGuidesLocked: (() -> Void)?
     var settings = RulerSettings() {
         didSet {
             guard settings != oldValue else { return }
@@ -178,14 +181,29 @@ final class RulerCanvasView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let guide = guide(at: point) {
-            onSelectGuide?(guide.id)
-            NSMenu.popUpContextMenu(contextMenu(for: guide), with: event, for: self)
-            return
-        }
-        guard let measurement = measurement(at: point) else { return }
-        NSMenu.popUpContextMenu(contextMenu(for: measurement), with: event, for: self)
+        if let guide = guide(at: point) { onSelectGuide?(guide.id) }
+        guard let menu = contextMenu(at: point) else { return }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
+
+    func contextMenu(at point: NSPoint) -> NSMenu? {
+        if let guide = guide(at: point) { return contextMenu(for: guide) }
+        if let measurement = measurement(at: point) { return contextMenu(for: measurement) }
+        return side(at: point) == nil ? nil : rulerMenu()
+    }
+
+    /// Locked guides let every click through, so the rulers are the place to unlock them.
+    private func rulerMenu() -> NSMenu {
+        let menu = NSMenu()
+        let item = NSMenuItem(title: L("Lock Guides"), action: #selector(toggleGuidesLocked), keyEquivalent: "l")
+        item.keyEquivalentModifierMask = [.option, .shift]
+        item.state = settings.guidesLocked ? .on : .off
+        item.target = self
+        menu.addItem(item)
+        return menu
+    }
+
+    @objc private func toggleGuidesLocked() { onToggleGuidesLocked?() }
 
     func contextMenu(for guide: RulerGuide) -> NSMenu {
         contextMenu(id: guide.id, colorIndex: guide.colorIndex, color: #selector(colorGuide(_:)),
@@ -603,8 +621,10 @@ final class RulerCanvasView: NSView {
         let font = RulerThemeStyle.style(for: settings.theme).guideFont
         let size = (text as NSString).size(withAttributes: [.font: font])
         let ruler = bandRect(side)
-        let width = horizontal ? ruler.width : size.width + 8
-        let height = min(size.height + 4, ruler.height)
+        // The padlock goes before the number, or above it on the side rulers, which are narrow.
+        let lock = settings.guidesLocked ? lockSize : 0
+        let width = horizontal ? ruler.width : size.width + 8 + lock
+        let height = min(size.height + 4 + (horizontal ? lock : 0), ruler.height)
         let x = horizontal ? ruler.minX : min(max(ruler.minX, offset - width / 2), ruler.maxX - width)
         let y = horizontal ? min(max(ruler.minY, offset - height / 2), ruler.maxY - height) : ruler.midY - height / 2
         return (text, NSRect(x: x, y: y, width: width, height: height))
@@ -619,16 +639,33 @@ final class RulerCanvasView: NSView {
         color.setStroke()
         path.lineWidth = guide.id == selectedGuideID ? 2 : 1
         path.stroke()
+        var room = label.rect
+        if settings.guidesLocked {
+            let side = guide.axis == .horizontal
+            let lock = side ? NSRect(x: room.minX, y: room.minY + 2, width: room.width, height: lockSize)
+                : NSRect(x: room.minX + 3, y: room.minY, width: lockSize, height: room.height)
+            drawSymbol("lock.fill", description: L("Lock Guides"), size: 7, in: lock, color: .labelColor)
+            room = side ? NSRect(x: room.minX, y: room.minY + lockSize, width: room.width, height: room.height - lockSize)
+                : NSRect(x: room.minX + lockSize, y: room.minY, width: room.width - lockSize, height: room.height)
+        }
         // The side rulers are narrow: shrink long numbers instead of cutting them.
         var font = style.guideFont
         var size = (label.text as NSString).size(withAttributes: [.font: font])
-        let available = label.rect.width - 4
+        let available = room.width - 4
         if size.width > available {
             font = NSFont(descriptor: font.fontDescriptor, size: font.pointSize * available / size.width) ?? font
             size = (label.text as NSString).size(withAttributes: [.font: font])
         }
-        (label.text as NSString).draw(at: NSPoint(x: label.rect.midX - size.width / 2, y: label.rect.midY - size.height / 2),
+        (label.text as NSString).draw(at: NSPoint(x: room.midX - size.width / 2, y: room.midY - size.height / 2),
                                       withAttributes: [.font: font, .foregroundColor: NSColor.labelColor])
+    }
+
+    private func drawSymbol(_ name: String, description: String, size: CGFloat, in rect: NSRect, color: NSColor) {
+        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium).applying(.init(paletteColors: [color]))
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: description)?.withSymbolConfiguration(configuration) else { return }
+        symbol.draw(in: NSRect(x: rect.midX - symbol.size.width / 2, y: rect.midY - symbol.size.height / 2,
+                               width: symbol.size.width, height: symbol.size.height),
+                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     private func drawBadge(in rect: NSRect, style: RulerThemeStyle) {
@@ -636,14 +673,7 @@ final class RulerCanvasView: NSView {
         rect.fill()
         if mode == .floating {
             // Here the corner is a handle: show that it moves the ruler.
-            let color = NSImage.SymbolConfiguration(paletteColors: [style.labelColor])
-            let symbol = NSImage(systemSymbolName: "arrow.up.and.down.and.arrow.left.and.right", accessibilityDescription: L("Move"))?
-                .withSymbolConfiguration(.init(pointSize: 10, weight: .medium).applying(color))
-            if let symbol {
-                symbol.draw(in: NSRect(x: rect.midX - symbol.size.width / 2, y: rect.midY - symbol.size.height / 2,
-                                       width: symbol.size.width, height: symbol.size.height),
-                            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            }
+            drawSymbol("arrow.up.and.down.and.arrow.left.and.right", description: L("Move"), size: 10, in: rect, color: style.labelColor)
             return
         }
         let attributes: [NSAttributedString.Key: Any] = [
