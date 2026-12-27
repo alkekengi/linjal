@@ -3,48 +3,92 @@ import LinjalCore
 
 @MainActor
 final class RulerCanvasView: NSView {
-    private struct MarkerDrag {
-        enum Direction {
-            case pending(start: NSPoint)
-            case alongRuler
-            case intoCanvas
-        }
-
-        let id: UUID
-        var direction: Direction
+    private struct GuideDrag {
+        var guide: RulerGuide
+        let isNew: Bool
+        /// The ruler a new guide is coming from.
+        var source: RulerSide?
+        /// Distance between the pointer and the line when it was grabbed.
+        let grabOffset: CGFloat
+        var pointer: NSPoint
+        var moved = false
+        var overRuler = false
     }
 
     private let band: CGFloat = 20
     private let handleSize: CGFloat = 24
-    private let markerDragThreshold: CGFloat = 6
+    private let borderGrip: CGFloat = 7
+    private let dragThreshold: CGFloat = 4
     private var dragStart: NSPoint?
     private var startFrame: NSRect?
     private var resizing = false
     private var didDrag = false
-    private var markerDrag: MarkerDrag? { didSet { needsDisplay = true } }
-    private var markerExtents: [UUID: CGFloat] = [:]
+    /// A press on an empty spot of a ruler, before it is clear whether it is a click or a drag.
+    private var pendingPress: (side: RulerSide, start: NSPoint)?
+    private var guideDrag: GuideDrag? {
+        didSet {
+            if oldValue?.guide.id != guideDrag?.guide.id {
+                for drag in [oldValue, guideDrag].compactMap({ $0 }) { setNeedsDisplay(guideArea(drag.guide)) }
+            }
+            updateOverlay()
+        }
+    }
+    private let dragLine = LineOverlayView()
+    private let hoverTick = LineOverlayView()
+    private let readout = ReadoutOverlayView()
     private var measurementStartPoint: NSPoint?
     private var draftMeasurement: RulerMeasurement? { didSet { needsDisplay = true } }
-    var onAddMarker: ((RulerSide, Double) -> UUID?)?
     var onAddMeasurement: ((RulerSide, Double, Double) -> Void)?
     var onRemoveMeasurement: ((UUID) -> Void)?
-    var onSelectMarker: ((UUID?) -> Void)?
-    var onMoveMarker: ((UUID, Double) -> Void)?
+    var onColorMeasurement: ((UUID, Int) -> Void)?
+    var onSelectGuide: ((UUID?) -> Void)?
+    var onAddGuide: ((UUID, GuideAxis, Double) -> Void)?
+    var onMoveGuide: ((UUID, Double) -> Void)?
+    var onRemoveGuide: ((UUID) -> Void)?
+    var onColorGuide: ((UUID, Int) -> Void)?
     var settings = RulerSettings() {
         didSet {
-            if !markerExtents.isEmpty, settings.markers.count < oldValue.markers.count {
-                let markerIDs = Set(settings.markers.map(\.id))
-                markerExtents = markerExtents.filter { markerIDs.contains($0.key) }
-            }
+            guard settings != oldValue else { return }
             needsDisplay = true
+            updateOverlay()
         }
+    }
+    /// Name shown on a floating ruler, the same one the menu uses.
+    var name: String? { didSet { needsDisplay = true } }
+    /// Physical density of the display the ruler is on.
+    var pointsPerMillimeter = DisplayContext.defaultPointsPerMillimeter {
+        didSet { if pointsPerMillimeter != oldValue { needsDisplay = true } }
     }
     var mode: RulerMode = .screenPinned { didSet { needsDisplay = true } }
     var sides: Set<RulerSide> = [.top, .left] { didSet { needsDisplay = true } }
-    var selectedMarkerID: UUID? { didSet { needsDisplay = true } }
-    var hoverPoint: NSPoint? { didSet { needsDisplay = true } }
+    var selectedGuideID: UUID? { didSet { needsDisplay = true } }
+    var hoverPoint: NSPoint? { didSet { updateOverlay() } }
+    private(set) var hoveredGuide: (id: UUID, point: NSPoint)?
     override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        for view in [dragLine, hoverTick, readout] { addSubview(view) }
+    }
+
+    /// Blends the last drawing into the next one. The system does it on the graphics card: the view draws once.
+    func fadeToCurrentContent() {
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.18
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer?.add(fade, forKey: "reveal")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
@@ -69,18 +113,25 @@ final class RulerCanvasView: NSView {
         return RulerSide.allCases.first { sides.contains($0) && bandRect($0).contains(point) }
     }
 
-    func side(at point: NSPoint, axis: RuleAxis) -> RulerSide? {
-        guard bounds.contains(point) else { return nil }
-        let candidates: [RulerSide] = axis == .horizontal ? [.top, .bottom] : [.left, .right]
-        return candidates.first { settings.sides.contains($0) && bandRect($0).contains(point) }
-    }
-
     func acceptsMouse(at point: NSPoint) -> Bool {
-        side(at: point) != nil || measurement(at: point) != nil || (mode == .floating && handle.contains(point))
+        side(at: point) != nil || guide(at: point) != nil || measurement(at: point) != nil || (mode == .floating && (handle.contains(point) || isOnBorder(point)))
     }
 
-    private var display: DisplayContext {
-        DisplayContext(pixelsPerPoint: Double(window?.backingScaleFactor ?? 2))
+    /// A tab next to the resize handle.
+    private func nameRect(style: RulerThemeStyle) -> NSRect? {
+        guard mode == .floating, let name else { return nil }
+        let width = ceil((name as NSString).size(withAttributes: [.font: style.badgeFont]).width) + 14
+        return NSRect(x: handle.minX - width - 4, y: handle.maxY - 18, width: width, height: 18)
+    }
+
+    /// A floating ruler can be moved by its name or its border, wherever no ruler runs along it.
+    private func isOnBorder(_ point: NSPoint) -> Bool {
+        if nameRect(style: RulerThemeStyle.style(for: settings.theme))?.contains(point) == true { return true }
+        return bounds.contains(point) && !bounds.insetBy(dx: borderGrip, dy: borderGrip).contains(point) && side(at: point) == nil
+    }
+
+    var display: DisplayContext {
+        DisplayContext(pixelsPerPoint: Double(window?.backingScaleFactor ?? 2), pointsPerMillimeter: pointsPerMillimeter)
     }
 
     private var badgeRects: [NSRect] {
@@ -98,29 +149,28 @@ final class RulerCanvasView: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         didDrag = false
-        markerDrag = nil
+        pendingPress = nil
+        guideDrag = nil
         resizing = mode == .floating && handle.contains(point)
-        if mode == .floating && (resizing || badgeRects.contains(where: { $0.contains(point) })) {
+        if mode == .floating && (resizing || isOnBorder(point) || badgeRects.contains(where: { $0.contains(point) })) {
             dragStart = NSEvent.mouseLocation
             startFrame = window?.frame
         } else {
             dragStart = nil
             startFrame = nil
-            guard let side = side(at: point) else { return }
-            if let marker = marker(at: point) {
-                markerDrag = MarkerDrag(id: marker.id, direction: .alongRuler)
-                onSelectMarker?(marker.id)
-            } else {
-                let position = markerPosition(at: point, side: side)
+            if let guide = guide(at: point) {
+                let position = guide.axis == .horizontal ? point.y : point.x
+                guideDrag = GuideDrag(guide: guide, isNew: false, grabOffset: position - band - guide.points, pointer: point)
+                onSelectGuide?(guide.id)
+            } else if let side = side(at: point) {
+                onSelectGuide?(nil)
                 if event.modifierFlags.contains(.shift) {
-                    onSelectMarker?(nil)
+                    let position = rulerPosition(at: point, side: side)
                     measurementStartPoint = point
                     draftMeasurement = RulerMeasurement(id: UUID(), side: side, startPoints: position,
-                                                        endPoints: position, colorIndex: settings.measurements.count % 6)
+                                                        endPoints: position, colorIndex: settings.currentColor)
                 } else {
-                    let id = onAddMarker?(side, position)
-                    markerDrag = id.map { MarkerDrag(id: $0, direction: .pending(start: point)) }
-                    onSelectMarker?(id)
+                    pendingPress = (side, point)
                 }
             }
         }
@@ -128,19 +178,71 @@ final class RulerCanvasView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if let guide = guide(at: point) {
+            onSelectGuide?(guide.id)
+            NSMenu.popUpContextMenu(contextMenu(for: guide), with: event, for: self)
+            return
+        }
         guard let measurement = measurement(at: point) else { return }
-        onRemoveMeasurement?(measurement.id)
+        NSMenu.popUpContextMenu(contextMenu(for: measurement), with: event, for: self)
+    }
+
+    func contextMenu(for guide: RulerGuide) -> NSMenu {
+        contextMenu(id: guide.id, colorIndex: guide.colorIndex, color: #selector(colorGuide(_:)),
+                    removeTitle: L("Remove Guide"), remove: #selector(removeGuide(_:)))
+    }
+
+    func contextMenu(for measurement: RulerMeasurement) -> NSMenu {
+        contextMenu(id: measurement.id, colorIndex: measurement.colorIndex, color: #selector(colorMeasurement(_:)),
+                    removeTitle: L("Remove Measurement"), remove: #selector(removeMeasurement(_:)))
+    }
+
+    private func contextMenu(id: UUID, colorIndex: Int, color: Selector, removeTitle: String, remove: Selector) -> NSMenu {
+        let menu = NSMenu()
+        for (index, name) in RulerThemeStyle.guideColorNames.enumerated() {
+            let item = NSMenuItem(title: name, action: color, keyEquivalent: "")
+            item.image = RulerThemeStyle.swatch(index)
+            item.state = index == colorIndex ? .on : .off
+            item.tag = index
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: removeTitle, action: remove, keyEquivalent: ""))
+        for item in menu.items {
+            item.target = self
+            item.representedObject = id
+        }
+        return menu
+    }
+
+    @objc private func colorGuide(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { onColorGuide?(id, sender.tag) }
+    }
+
+    @objc private func removeGuide(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { onRemoveGuide?(id) }
+    }
+
+    @objc private func colorMeasurement(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { onColorMeasurement?(id, sender.tag) }
+    }
+
+    @objc private func removeMeasurement(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { onRemoveMeasurement?(id) }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if markerDrag != nil {
-            updateMarkerDrag(at: convert(event.locationInWindow, from: nil))
+        let current = convert(event.locationInWindow, from: nil)
+        if let pendingPress { resolve(pendingPress, at: current) }
+        if guideDrag != nil {
+            updateGuideDrag(at: current)
             return
         }
+        if pendingPress != nil { return }
         if let start = measurementStartPoint, var draft = draftMeasurement {
             let point = convert(event.locationInWindow, from: nil)
             didDrag = didDrag || hypot(point.x - start.x, point.y - start.y) >= 3
-            draft.endPoints = markerPosition(at: point, side: draft.side)
+            draft.endPoints = rulerPosition(at: point, side: draft.side)
             draftMeasurement = draft
             return
         }
@@ -166,54 +268,97 @@ final class RulerCanvasView: NSView {
         if let start = measurementStartPoint, let draft = draftMeasurement {
             let point = convert(event.locationInWindow, from: nil)
             let moved = didDrag || hypot(point.x - start.x, point.y - start.y) >= 3
-            let end = markerPosition(at: point, side: draft.side)
+            let end = rulerPosition(at: point, side: draft.side)
             draftMeasurement = nil
             measurementStartPoint = nil
             if moved {
                 if end != draft.startPoints { onAddMeasurement?(draft.side, draft.startPoints, end) }
             } else {
-                let id = onAddMarker?(draft.side, draft.startPoints)
-                onSelectMarker?(id)
+                addGuide(crossing: draft.side, at: start)
             }
         }
-        switch markerDrag?.direction {
-        case .pending, .intoCanvas:
-            updateMarkerDrag(at: convert(event.locationInWindow, from: nil), finishing: true)
-        case .alongRuler, nil:
-            break
+        if let press = pendingPress {
+            pendingPress = nil
+            addGuide(crossing: press.side, at: press.start)
         }
-        markerDrag = nil
+        if guideDrag != nil {
+            updateGuideDrag(at: convert(event.locationInWindow, from: nil))
+            finishGuideDrag()
+        }
         dragStart = nil
         startFrame = nil
     }
 
-    private func updateMarkerDrag(at point: NSPoint, finishing: Bool = false) {
-        guard var drag = markerDrag,
-              let marker = settings.markers.first(where: { $0.id == drag.id }) else { return }
-        let side = marker.side
-        let horizontal = side == .top || side == .bottom
-        let depth = inwardDepth(at: point, from: side)
-        if case .pending(let start) = drag.direction {
-            let along = abs(horizontal ? point.x - start.x : point.y - start.y)
-            let inward = depth - inwardDepth(at: start, from: side)
-            if inward >= markerDragThreshold, inward > along, depth > band {
-                drag.direction = .intoCanvas
-            } else if (along >= markerDragThreshold && along >= inward) || (finishing && along > 0) {
-                drag.direction = .alongRuler
-            } else {
-                return
-            }
-            markerDrag = drag
-        }
+    /// Pulling out of a ruler makes a guide parallel to it; clicking or sliding along it makes one
+    /// that crosses it at that number.
+    private func resolve(_ press: (side: RulerSide, start: NSPoint), at point: NSPoint) {
+        let parallel = inwardDepth(at: point, from: press.side) > band
+        guard parallel || hypot(point.x - press.start.x, point.y - press.start.y) >= dragThreshold else { return }
+        pendingPress = nil
+        let axis = parallel ? parallelAxis(press.side) : crossingAxis(press.side)
+        let guide = RulerGuide(id: UUID(), axis: axis, points: guidePosition(at: point, axis: axis),
+                               colorIndex: settings.currentColor)
+        guideDrag = GuideDrag(guide: guide, isNew: true, source: press.side, grabOffset: 0, pointer: point)
+    }
 
-        if case .intoCanvas = drag.direction {
-            let length = horizontal ? bounds.height : bounds.width
-            markerExtents[marker.id] = min(max(depth, 0), length)
-            needsDisplay = true
-        } else {
-            let position = markerPosition(at: point, side: side)
-            onMoveMarker?(marker.id, position - marker.points)
+    private func parallelAxis(_ side: RulerSide) -> GuideAxis {
+        side == .top || side == .bottom ? .horizontal : .vertical
+    }
+
+    private func crossingAxis(_ side: RulerSide) -> GuideAxis {
+        side == .top || side == .bottom ? .vertical : .horizontal
+    }
+
+    private func addGuide(crossing side: RulerSide, at point: NSPoint) {
+        let axis = crossingAxis(side)
+        let id = UUID()
+        onAddGuide?(id, axis, guidePosition(at: point, axis: axis))
+        onSelectGuide?(id)
+    }
+
+    private func updateGuideDrag(at point: NSPoint) {
+        guard var drag = guideDrag else { return }
+        // A new guide that starts along the ruler turns parallel as soon as the pointer leaves it.
+        if let source = drag.source, drag.guide.axis == crossingAxis(source), inwardDepth(at: point, from: source) > band {
+            drag.guide = RulerGuide(id: drag.guide.id, axis: parallelAxis(source), points: 0, colorIndex: drag.guide.colorIndex)
         }
+        let horizontal = drag.guide.axis == .horizontal
+        if !drag.isNew, !drag.moved {
+            let distance = horizontal ? point.y - drag.pointer.y : point.x - drag.pointer.x
+            guard abs(distance) >= 2 else { return }
+        }
+        drag.moved = true
+        drag.pointer = point
+        drag.guide.points = guidePosition(at: point, axis: drag.guide.axis, grabOffset: drag.grabOffset)
+        let rulers: [RulerSide] = horizontal ? [.top, .bottom] : [.left, .right]
+        drag.overRuler = rulers.contains { settings.sides.contains($0) && inwardDepth(at: point, from: $0) < band }
+        guideDrag = drag
+    }
+
+    private func finishGuideDrag() {
+        guard let drag = guideDrag else { return }
+        guideDrag = nil
+        guard drag.moved else { return }
+        let guide = drag.guide
+        if drag.overRuler {
+            if !drag.isNew { onRemoveGuide?(guide.id) }
+        } else if drag.isNew {
+            onAddGuide?(guide.id, guide.axis, guide.points)
+            onSelectGuide?(guide.id)
+        } else {
+            onMoveGuide?(guide.id, guide.points)
+        }
+    }
+
+    func maximumGuidePosition(axis: GuideAxis) -> Double {
+        max(0, (axis == .horizontal ? bounds.height : bounds.width) - band - 1)
+    }
+
+    /// Position on the ruler's scale, rounded to a whole device pixel.
+    func guidePosition(at point: NSPoint, axis: GuideAxis, grabOffset: CGFloat = 0) -> Double {
+        let scale = display.pixelsPerPoint
+        let position = (axis == .horizontal ? point.y : point.x) - band - grabOffset
+        return min(max((position * scale).rounded() / scale, 0), maximumGuidePosition(axis: axis))
     }
 
     private func inwardDepth(at point: NSPoint, from side: RulerSide) -> CGFloat {
@@ -225,7 +370,7 @@ final class RulerCanvasView: NSView {
         }
     }
 
-    func markerPosition(at point: NSPoint, side: RulerSide) -> Double {
+    func rulerPosition(at point: NSPoint, side: RulerSide) -> Double {
         let horizontal = side == .top || side == .bottom
         let axis = horizontal ? point.x : point.y
         let length = horizontal ? bounds.width : bounds.height
@@ -233,50 +378,63 @@ final class RulerCanvasView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        moveMarker(at: convert(event.locationInWindow, from: nil), scrollDelta: event.scrollingDeltaY)
+        let point = convert(event.locationInWindow, from: nil)
+        guard event.scrollingDeltaY != 0, side(at: point) != nil, let guide = guide(at: point) else { return }
+        let step = RulerMath.precisionStep(for: settings.unit) * settings.unit.pointsPerUnit(display)
+        let points = guide.points + (event.scrollingDeltaY > 0 ? step : -step)
+        onMoveGuide?(guide.id, min(max(points, 0), maximumGuidePosition(axis: guide.axis)))
     }
 
-    private func moveMarker(at point: NSPoint, scrollDelta: CGFloat) {
-        guard scrollDelta != 0, let marker = marker(at: point), let offset = markerOffset(marker),
-              markerLabel(marker, offset: offset, display: display).1.contains(point) else { return }
-        let step = RulerMath.precisionStep(for: settings.unit)
-        let delta = (scrollDelta > 0 ? 1 : -1) * step * settings.unit.pointsPerUnit(display)
-        let horizontal = marker.side == .top || marker.side == .bottom
-        let length = horizontal ? bounds.width : bounds.height
-        let maximum = max(0, length - band)
-        let position = min(max(marker.points + delta, 0), maximum)
-        onMoveMarker?(marker.id, position - marker.points)
+    // MARK: Redrawing
+
+    /// The line with its highlight and its number on the ruler.
+    private func guideArea(_ guide: RulerGuide) -> NSRect {
+        let offset = band + guide.points
+        return guide.axis == .horizontal
+            ? NSRect(x: bounds.minX, y: offset - 24, width: bounds.width, height: 48)
+            : NSRect(x: offset - 48, y: bounds.minY, width: 96, height: bounds.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = window?.backingScaleFactor ?? 2
-        let display = DisplayContext(pixelsPerPoint: scale)
+        let display = display
         let style = RulerThemeStyle.style(for: settings.theme)
         style.bandBackground.withAlphaComponent(style.bandAlpha).setFill()
         for side in sides {
             let rect = bandRect(side)
-            if style.useRoundedBands {
-                NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).fill()
-            } else {
-                rect.fill()
-            }
+            rect.fill()
         }
 
         context.setLineWidth(1 / scale)
-        for side in RulerSide.allCases where sides.contains(side) {
-            drawTicks(context, side: side, display: display, scale: scale, style: style)
+        for side in RulerSide.allCases where sides.contains(side) && bandRect(side).intersects(dirtyRect) {
+            drawTicks(context, side: side, dirtyRect: dirtyRect, display: display, scale: scale, style: style)
         }
 
         for measurement in settings.measurements { drawMeasurement(measurement, context: context, display: display, style: style) }
         if didDrag, let draftMeasurement { drawMeasurement(draftMeasurement, context: context, display: display, style: style) }
+        let guides = visibleGuides.filter { guideArea($0).intersects(dirtyRect) }
+        for guide in guides { drawGuideLine(guide, context: context, scale: scale, style: style) }
         for rect in badgeRects { drawBadge(in: rect, style: style) }
-        drawMarkers(context, display: display, style: style)
+        for guide in guides { drawGuideLabel(guide, context: context, style: style) }
 
         if mode == .floating {
+            // A dark hairline with a light one inside: visible on any background without a color of its own.
+            for (inset, color) in [(CGFloat(0.5), NSColor.black.withAlphaComponent(0.35)), (1.5, .white.withAlphaComponent(0.45))] {
+                color.setStroke()
+                NSBezierPath(rect: bounds.insetBy(dx: inset, dy: inset)).stroke()
+            }
+            if let name, let rect = nameRect(style: style) {
+                // Solid in every theme: the name has to be readable over anything.
+                NSColor.windowBackgroundColor.withAlphaComponent(0.92).setFill()
+                NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
+                let attributes: [NSAttributedString.Key: Any] = [.font: style.badgeFont, .foregroundColor: NSColor.labelColor]
+                let size = (name as NSString).size(withAttributes: attributes)
+                (name as NSString).draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
+                                        withAttributes: attributes)
+            }
             style.handleFill.setFill()
-            let radius: CGFloat = settings.theme == .apple || style.useRoundedBands ? 5 : 0
-            NSBezierPath(roundedRect: handle, xRadius: radius, yRadius: radius).fill()
+            NSBezierPath(roundedRect: handle, xRadius: 5, yRadius: 5).fill()
             context.setStrokeColor(style.handleStroke.cgColor)
             context.setLineWidth(1.5)
             for inset in stride(from: CGFloat(8), through: 16, by: 4) {
@@ -284,78 +442,215 @@ final class RulerCanvasView: NSView {
                      to: NSPoint(x: handle.maxX - 5, y: handle.maxY - inset))
             }
         }
-        drawHover(context, display: display, scale: scale, style: style)
     }
 
-    private func drawHover(_ context: CGContext, display: DisplayContext, scale: CGFloat, style: RulerThemeStyle) {
-        guard let point = hoverPoint, let side = side(at: point),
-              !badgeRects.contains(where: { $0.contains(point) }) else { return }
-        let horizontal = side == .top || side == .bottom
-        let axis = horizontal ? point.x : point.y
-        let value = RulerMath.value(at: axis, unit: settings.unit,
-                                    context: display, zeroInset: band)
-        let step = RulerMath.precisionStep(for: settings.unit)
-        let text = "\(RulerMath.format(value, step: step)) \(settings.unit.symbol)" as NSString
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: style.badgeFont,
-            .foregroundColor: style.labelColor
-        ]
-        let textSize = text.size(withAttributes: attributes)
-        let size = NSSize(width: min(textSize.width + 8, bounds.width),
-                          height: min(textSize.height + 4, bounds.height))
-        let bandBounds = bandRect(side)
-        var x = horizontal ? point.x + 6 : (side == .left ? bandBounds.minX + 4 : bandBounds.maxX - size.width - 4)
-        var y = horizontal ? bandBounds.midY - size.height / 2 : point.y + 6
-        x = min(max(x, bounds.minX), bounds.maxX - size.width)
-        y = min(max(y, bounds.minY), bounds.maxY - size.height)
-        var capsule = NSRect(x: x, y: y, width: size.width, height: size.height)
-        for badge in badgeRects where capsule.intersects(badge) {
-            if horizontal {
-                capsule.origin.x = point.x < badge.midX ? badge.minX - size.width : badge.maxX
-                capsule.origin.x = min(max(capsule.minX, bounds.minX), bounds.maxX - size.width)
-            } else {
-                capsule.origin.y = point.y < badge.midY ? badge.minY - size.height : badge.maxY
-                capsule.origin.y = min(max(capsule.minY, bounds.minY), bounds.maxY - size.height)
-            }
-        }
+    // MARK: Guides
 
-        context.saveGState()
-        context.addRect(bounds)
-        for badge in badgeRects { context.addRect(badge) }
-        context.clip(using: .evenOdd)
-        context.setStrokeColor(style.tickColor.cgColor)
-        context.setLineWidth(1 / scale)
-        if horizontal {
-            line(context, from: NSPoint(x: axis, y: bandBounds.minY), to: NSPoint(x: axis, y: bandBounds.maxY))
-        } else {
-            line(context, from: NSPoint(x: bandBounds.minX, y: axis), to: NSPoint(x: bandBounds.maxX, y: axis))
+    /// The guide being dragged is shown by the overlay instead.
+    private var visibleGuides: [RulerGuide] {
+        settings.guidesHidden ? [] : settings.guides.filter { $0.id != guideDrag?.guide.id }
+    }
+
+    /// The guide whose line or ruler label is under the point, if guides can be edited.
+    func guide(at point: NSPoint) -> RulerGuide? {
+        guard !settings.guidesLocked, !settings.guidesHidden, bounds.contains(point) else { return nil }
+        let onRuler = side(at: point) != nil
+        return settings.guides.reversed().first { guide in
+            if onRuler { return guideLabel(guide)?.rect.contains(point) == true }
+            let position = guide.axis == .horizontal ? point.y : point.x
+            return abs(position - band - guide.points) <= 3
         }
-        style.badgeBackground.setFill()
-        NSBezierPath(roundedRect: capsule, xRadius: size.height / 2, yRadius: size.height / 2).fill()
-        text.draw(at: NSPoint(x: capsule.minX + 4, y: capsule.minY + 2), withAttributes: attributes)
+    }
+
+    func hoverGuide(at point: NSPoint) {
+        let id = guide(at: point)?.id
+        guard id != nil || hoveredGuide != nil else { return }
+        let previous = hoveredGuide
+        hoveredGuide = id.map { ($0, point) }
+        invalidateHover(previous)
+    }
+
+    func clearHoveredGuide() {
+        guard hoveredGuide != nil else { return }
+        let previous = hoveredGuide
+        hoveredGuide = nil
+        invalidateHover(previous)
+    }
+
+    private func invalidateHover(_ previous: (id: UUID, point: NSPoint)?) {
+        updateOverlay()
+        guard previous?.id != hoveredGuide?.id else { return }
+        for id in [previous?.id, hoveredGuide?.id].compactMap({ $0 }) {
+            if let guide = settings.guides.first(where: { $0.id == id }) { setNeedsDisplay(guideArea(guide)) }
+        }
+    }
+
+    // MARK: Overlay
+
+    private func updateOverlay() {
+        let style = RulerThemeStyle.style(for: settings.theme)
+        if let drag = guideDrag {
+            hoverTick.hide()
+            showDragLine(drag, style: style)
+            if drag.moved {
+                let text = drag.overRuler ? L("Remove") : "\(guideText(drag.guide)) \(settings.unit.symbol)"
+                showReadout(text, near: drag.pointer, style: style)
+            } else {
+                readout.hide()
+            }
+            return
+        }
+        dragLine.hide()
+        if let hoveredGuide, side(at: hoveredGuide.point) == nil,
+           let guide = settings.guides.first(where: { $0.id == hoveredGuide.id }) {
+            hoverTick.hide()
+            showReadout("\(guideText(guide)) \(settings.unit.symbol)", near: hoveredGuide.point, style: style)
+        } else if let hoverPoint, let side = side(at: hoverPoint), !badgeRects.contains(where: { $0.contains(hoverPoint) }) {
+            showRulerReadout(at: hoverPoint, side: side, style: style)
+        } else {
+            hoverTick.hide()
+            readout.hide()
+        }
+    }
+
+    private func showDragLine(_ drag: GuideDrag, style: RulerThemeStyle) {
+        let scale = display.pixelsPerPoint
+        let offset = ((band + drag.guide.points) * scale).rounded() / scale
+        dragLine.color = guideColor(drag.guide, style: style).withAlphaComponent(drag.overRuler ? 0.3 : 0.9)
+        dragLine.show(at: drag.guide.axis == .horizontal
+            ? NSRect(x: bounds.minX, y: offset, width: bounds.width, height: 1)
+            : NSRect(x: offset, y: bounds.minY, width: 1, height: bounds.height))
+    }
+
+    private func showReadout(_ text: String, near point: NSPoint, style: RulerThemeStyle) {
+        let size = readout.set(text: text, font: style.badgeFont, textColor: .white,
+                               background: .black.withAlphaComponent(0.8))
+        showReadout(size: size, at: NSPoint(x: point.x + 14, y: point.y + 14))
+    }
+
+    private func showReadout(size: NSSize, at origin: NSPoint) {
+        readout.show(at: NSRect(x: min(max(origin.x, bounds.minX), bounds.maxX - size.width).rounded(),
+                                y: min(max(origin.y, bounds.minY), bounds.maxY - size.height).rounded(),
+                                width: size.width, height: size.height))
+    }
+
+    private func showRulerReadout(at point: NSPoint, side: RulerSide, style: RulerThemeStyle) {
+        let horizontal = side == .top || side == .bottom
+        let ruler = bandRect(side)
+        let value = RulerMath.value(at: horizontal ? point.x : point.y, unit: settings.unit, context: display, zeroInset: band)
+        let text = "\(RulerMath.format(value, step: RulerMath.precisionStep(for: settings.unit))) \(settings.unit.symbol)"
+        let size = readout.set(text: text, font: style.badgeFont, textColor: .white,
+                               background: .black.withAlphaComponent(0.8))
+        // Next to the ruler rather than on it, so that it never covers the numbers.
+        let origin = switch side {
+        case .top: NSPoint(x: point.x + 6, y: ruler.maxY + 4)
+        case .bottom: NSPoint(x: point.x + 6, y: ruler.minY - size.height - 4)
+        case .left: NSPoint(x: ruler.maxX + 4, y: point.y + 6)
+        case .right: NSPoint(x: ruler.minX - size.width - 4, y: point.y + 6)
+        }
+        showReadout(size: size, at: origin)
+        let thickness = 1 / display.pixelsPerPoint
+        hoverTick.color = style.tickColor
+        hoverTick.show(at: horizontal ? NSRect(x: point.x, y: ruler.minY, width: thickness, height: band)
+            : NSRect(x: ruler.minX, y: point.y, width: band, height: thickness))
+    }
+
+    private func guideColor(_ guide: RulerGuide, style: RulerThemeStyle) -> NSColor {
+        let colors = style.guideColors
+        return colors[((guide.colorIndex % colors.count) + colors.count) % colors.count]
+    }
+
+    private func guideText(_ guide: RulerGuide) -> String {
+        let value = RulerConversion.value(guide.points, settings.unit, display)
+        let whole = abs(value - value.rounded()) < 0.0005
+        return RulerMath.format(value, step: whole ? 1 : min(RulerMath.precisionStep(for: settings.unit), 0.1))
+    }
+
+    private func drawGuideLine(_ guide: RulerGuide, context: CGContext, scale: CGFloat, style: RulerThemeStyle) {
+        let offset = ((band + guide.points) * scale).rounded() / scale
+        let horizontal = guide.axis == .horizontal
+        let length = horizontal ? bounds.height : bounds.width
+        guard offset.isFinite, offset < length else { return }
+        let color = guideColor(guide, style: style).withAlphaComponent(0.9)
+        let active = guide.id == selectedGuideID || guide.id == hoveredGuide?.id
+        func strip(_ start: CGFloat, _ thickness: CGFloat) -> NSRect {
+            horizontal ? NSRect(x: bounds.minX, y: start, width: bounds.width, height: thickness)
+                : NSRect(x: start, y: bounds.minY, width: thickness, height: bounds.height)
+        }
+        context.saveGState()
+        for side in sides {
+            context.addRect(bounds)
+            context.addRect(bandRect(side))
+            context.clip(using: .evenOdd)
+        }
+        if active {
+            context.setFillColor(color.withAlphaComponent(0.25).cgColor)
+            context.fill(strip(offset - 1, 3))
+        }
+        context.setFillColor(color.cgColor)
+        context.fill(strip(offset, 1))
         context.restoreGState()
+    }
+
+    /// The guide's position, written on the ruler that measures it.
+    private func guideLabel(_ guide: RulerGuide) -> (text: String, rect: NSRect)? {
+        let horizontal = guide.axis == .horizontal
+        let candidates: [RulerSide] = horizontal ? [.left, .right] : [.top, .bottom]
+        let offset = band + guide.points
+        guard let side = candidates.first(where: { sides.contains($0) }), offset.isFinite,
+              offset < (horizontal ? bounds.height : bounds.width) else { return nil }
+        let text = guideText(guide)
+        let font = RulerThemeStyle.style(for: settings.theme).guideFont
+        let size = (text as NSString).size(withAttributes: [.font: font])
+        let ruler = bandRect(side)
+        let width = horizontal ? ruler.width : size.width + 8
+        let height = min(size.height + 4, ruler.height)
+        let x = horizontal ? ruler.minX : min(max(ruler.minX, offset - width / 2), ruler.maxX - width)
+        let y = horizontal ? min(max(ruler.minY, offset - height / 2), ruler.maxY - height) : ruler.midY - height / 2
+        return (text, NSRect(x: x, y: y, width: width, height: height))
+    }
+
+    private func drawGuideLabel(_ guide: RulerGuide, context: CGContext, style: RulerThemeStyle) {
+        guard let label = guideLabel(guide) else { return }
+        let color = guideColor(guide, style: style)
+        let path = NSBezierPath(roundedRect: label.rect.insetBy(dx: 1, dy: 1), xRadius: 4, yRadius: 4)
+        style.guideBackground.setFill()
+        path.fill()
+        color.setStroke()
+        path.lineWidth = guide.id == selectedGuideID ? 2 : 1
+        path.stroke()
+        // The side rulers are narrow: shrink long numbers instead of cutting them.
+        var font = style.guideFont
+        var size = (label.text as NSString).size(withAttributes: [.font: font])
+        let available = label.rect.width - 4
+        if size.width > available {
+            font = NSFont(descriptor: font.fontDescriptor, size: font.pointSize * available / size.width) ?? font
+            size = (label.text as NSString).size(withAttributes: [.font: font])
+        }
+        (label.text as NSString).draw(at: NSPoint(x: label.rect.midX - size.width / 2, y: label.rect.midY - size.height / 2),
+                                      withAttributes: [.font: font, .foregroundColor: NSColor.labelColor])
     }
 
     private func drawBadge(in rect: NSRect, style: RulerThemeStyle) {
         style.badgeBackground.setFill()
-        if style.useRoundedBands {
-            NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
-        } else {
-            rect.fill()
+        rect.fill()
+        if mode == .floating {
+            // Here the corner is a handle: show that it moves the ruler.
+            let color = NSImage.SymbolConfiguration(paletteColors: [style.labelColor])
+            let symbol = NSImage(systemSymbolName: "arrow.up.and.down.and.arrow.left.and.right", accessibilityDescription: L("Move"))?
+                .withSymbolConfiguration(.init(pointSize: 10, weight: .medium).applying(color))
+            if let symbol {
+                symbol.draw(in: NSRect(x: rect.midX - symbol.size.width / 2, y: rect.midY - symbol.size.height / 2,
+                                       width: symbol.size.width, height: symbol.size.height),
+                            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+            return
         }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: style.badgeFont,
             .foregroundColor: style.labelColor
         ]
         (settings.unit.symbol as NSString).draw(at: NSPoint(x: rect.minX + 4, y: rect.minY + 2), withAttributes: attributes)
-    }
-
-    private func markerOffset(_ marker: RulerMarker) -> CGFloat? {
-        guard sides.contains(marker.side) else { return nil }
-        let length = marker.side == .top || marker.side == .bottom ? bounds.width : bounds.height
-        let offset = band + marker.points
-        guard offset.isFinite, offset >= band, offset <= length else { return nil }
-        return offset
     }
 
     private func measurementRect(_ measurement: RulerMeasurement) -> NSRect? {
@@ -371,29 +666,43 @@ final class RulerCanvasView: NSView {
         return rect
     }
 
-    private func measurement(at point: NSPoint) -> RulerMeasurement? {
+    /// Only the stretch of ruler and the number react: the rest of the band lets clicks through.
+    func measurement(at point: NSPoint) -> RulerMeasurement? {
         guard bounds.contains(point) else { return nil }
-        for measurement in settings.measurements.reversed() {
-            guard let rect = measurementRect(measurement), rect.contains(point) else { continue }
-            return measurement
+        let side = side(at: point)
+        return settings.measurements.reversed().first { measurement in
+            if let side { return side == measurement.side && measurementRect(measurement)?.contains(point) == true }
+            return measurementLabel(measurement)?.rect.contains(point) == true
         }
-        return nil
+    }
+
+    /// The length, next to the ruler it was measured on.
+    func measurementLabel(_ measurement: RulerMeasurement) -> (text: String, rect: NSRect)? {
+        guard let area = measurementRect(measurement)?.intersection(bounds) else { return nil }
+        let value = RulerConversion.value(abs(measurement.endPoints - measurement.startPoints), settings.unit, display)
+        let text = "\(RulerMath.format(value, step: RulerMath.precisionStep(for: settings.unit))) \(settings.unit.symbol)"
+        let textSize = (text as NSString).size(withAttributes: [.font: RulerThemeStyle.style(for: settings.theme).badgeFont])
+        let size = NSSize(width: textSize.width + 8, height: textSize.height + 4)
+        let gap = band + 6
+        let origin = switch measurement.side {
+        case .top: NSPoint(x: area.midX - size.width / 2, y: bounds.minY + gap)
+        case .bottom: NSPoint(x: area.midX - size.width / 2, y: bounds.maxY - gap - size.height)
+        case .left: NSPoint(x: bounds.minX + gap, y: area.midY - size.height / 2)
+        case .right: NSPoint(x: bounds.maxX - gap - size.width, y: area.midY - size.height / 2)
+        }
+        return (text, NSRect(x: min(max(origin.x, bounds.minX), bounds.maxX - size.width),
+                             y: min(max(origin.y, bounds.minY), bounds.maxY - size.height),
+                             width: size.width, height: size.height))
     }
 
     private func drawMeasurement(_ measurement: RulerMeasurement, context: CGContext,
                                   display: DisplayContext, style: RulerThemeStyle) {
         guard let rect = measurementRect(measurement) else { return }
-        let colors = style.markerColors
+        let colors = style.guideColors
         let color = colors[((measurement.colorIndex % colors.count) + colors.count) % colors.count]
-        let value = RulerConversion.value(abs(measurement.endPoints - measurement.startPoints), settings.unit, display)
-        let text = "\(RulerMath.format(value, step: RulerMath.precisionStep(for: settings.unit))) \(settings.unit.symbol)" as NSString
-        let attributes: [NSAttributedString.Key: Any] = [.font: style.badgeFont, .foregroundColor: style.labelColor]
-        let textSize = text.size(withAttributes: attributes)
-        let size = NSSize(width: min(textSize.width + 8, bounds.width), height: min(textSize.height + 4, bounds.height))
-        let visible = rect.intersection(bounds)
-        let x = min(max(visible.midX - size.width / 2, bounds.minX), bounds.maxX - size.width)
-        let y = min(max(visible.midY - size.height / 2, bounds.minY), bounds.maxY - size.height)
-        let label = NSRect(x: x, y: y, width: size.width, height: size.height)
+        guard let (string, label) = measurementLabel(measurement) else { return }
+        let text = string as NSString
+        let attributes: [NSAttributedString.Key: Any] = [.font: style.badgeFont, .foregroundColor: NSColor.labelColor]
 
         context.saveGState()
         context.clip(to: bounds)
@@ -403,7 +712,7 @@ final class RulerCanvasView: NSView {
         context.setLineWidth(1.5)
         context.stroke(rect)
         let path = NSBezierPath(roundedRect: label, xRadius: 4, yRadius: 4)
-        style.badgeBackground.setFill()
+        NSColor.windowBackgroundColor.withAlphaComponent(0.95).setFill()
         path.fill()
         color.withAlphaComponent(0.75).setStroke()
         path.lineWidth = 1
@@ -412,78 +721,7 @@ final class RulerCanvasView: NSView {
         context.restoreGState()
     }
 
-    private func markerLabel(_ marker: RulerMarker, offset: CGFloat, display: DisplayContext) -> (String, NSRect) {
-        let value = RulerConversion.value(marker.points, settings.unit, display)
-        let step = RulerMath.majorStepValue(unit: settings.unit, context: display)
-        let precisionStep = abs(value - value.rounded()) < 0.0005 ? step : min(step, 0.001)
-        let text = RulerMath.format(value, step: precisionStep)
-        let font = RulerThemeStyle.style(for: settings.theme).markerFont
-        let size = (text as NSString).size(withAttributes: [.font: font])
-        let rect = bandRect(marker.side)
-        let width = min(size.width + 8, rect.width)
-        let height = min(size.height + 4, rect.height)
-        let horizontal = marker.side == .top || marker.side == .bottom
-        let x = horizontal ? min(max(rect.minX, offset - width / 2), rect.maxX - width) : rect.minX + (rect.width - width) / 2
-        let y = horizontal ? rect.minY + (rect.height - height) / 2 : min(max(rect.minY, offset - height / 2), rect.maxY - height)
-        return (text, NSRect(x: x, y: y, width: width, height: height))
-    }
-
-    private func marker(at point: NSPoint) -> RulerMarker? {
-        guard let side = side(at: point) else { return nil }
-        for marker in settings.markers.reversed() {
-            guard marker.side == side, let offset = markerOffset(marker) else { continue }
-            let label = markerLabel(marker, offset: offset, display: display).1
-            let horizontal = marker.side == .top || marker.side == .bottom
-            if label.contains(point) || abs((horizontal ? point.x : point.y) - offset) <= 4 { return marker }
-        }
-        return nil
-    }
-
-    private func drawMarkers(_ context: CGContext, display: DisplayContext, style: RulerThemeStyle) {
-        for marker in settings.markers {
-            guard let offset = markerOffset(marker) else { continue }
-            let colors = style.markerColors
-            let color = colors[((marker.colorIndex % colors.count) + colors.count) % colors.count]
-            let horizontal = marker.side == .top || marker.side == .bottom
-            let length = horizontal ? bounds.height : bounds.width
-            var extent = min(markerExtents[marker.id] ?? length, length)
-            if let drag = markerDrag, drag.id == marker.id, case .pending = drag.direction {
-                extent = min(band, length)
-            }
-            context.saveGState()
-            context.addRect(bounds)
-            for rect in badgeRects { context.addRect(rect) }
-            context.clip(using: .evenOdd)
-            context.setStrokeColor(color.withAlphaComponent(0.75).cgColor)
-            context.setLineWidth(1.5)
-            if horizontal {
-                let y = marker.side == .top ? bounds.minY + extent : bounds.maxY - extent
-                line(context, from: NSPoint(x: bounds.minX, y: y), to: NSPoint(x: bounds.maxX, y: y))
-            } else {
-                let x = marker.side == .left ? bounds.minX + extent : bounds.maxX - extent
-                line(context, from: NSPoint(x: x, y: bounds.minY), to: NSPoint(x: x, y: bounds.maxY))
-            }
-            let (text, rect) = markerLabel(marker, offset: offset, display: display)
-            context.clip(to: bandRect(marker.side))
-            style.markerBackground.setFill()
-            let radius: CGFloat = settings.theme == .apple || style.useRoundedBands ? 4 : 0
-            let labelPath = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
-            labelPath.fill()
-            if marker.id == selectedMarkerID {
-                style.accentColor.setStroke()
-                labelPath.lineWidth = 2
-                labelPath.stroke()
-            }
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: style.markerFont,
-                .foregroundColor: color
-            ]
-            (text as NSString).draw(at: NSPoint(x: rect.minX + 4, y: rect.minY + 2), withAttributes: attributes)
-            context.restoreGState()
-        }
-    }
-
-    private func drawTicks(_ context: CGContext, side: RulerSide, display: DisplayContext, scale: CGFloat, style: RulerThemeStyle) {
+    private func drawTicks(_ context: CGContext, side: RulerSide, dirtyRect: NSRect, display: DisplayContext, scale: CGFloat, style: RulerThemeStyle) {
         let horizontal = side == .top || side == .bottom
         let rect = bandRect(side)
         let length = horizontal ? bounds.width : bounds.height
@@ -491,13 +729,10 @@ final class RulerCanvasView: NSView {
                                     context: display, zeroInset: band)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: style.font,
-            .foregroundColor: settings.theme == .brutalism ? NSColor.black : style.labelColor
+            .foregroundColor: style.labelColor
         ]
         context.saveGState()
         context.clip(to: rect)
-        if style.useRoundedBands {
-            NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).addClip()
-        }
         context.setLineWidth(1 / scale)
         context.setStrokeColor(style.separatorColor.cgColor)
         let inner = side == .top ? rect.maxY : side == .bottom ? rect.minY : side == .left ? rect.maxX : rect.minX
@@ -507,7 +742,8 @@ final class RulerCanvasView: NSView {
             line(context, from: NSPoint(x: snap(inner, scale), y: rect.minY), to: NSPoint(x: snap(inner, scale), y: rect.maxY))
         }
         context.setLineWidth(style.tickLineWidth / scale)
-        for tick in ticks {
+        let visible = horizontal ? (dirtyRect.minX - 60)...(dirtyRect.maxX + 10) : (dirtyRect.minY - 20)...(dirtyRect.maxY + 10)
+        for tick in ticks where visible.contains(tick.offsetInPoints) {
             context.setStrokeColor((tick.kind == .major ? style.tickColor : style.minorTickColor).cgColor)
             let offset = snap(tick.offsetInPoints, scale)
             let tickLength = tick.kind == .major ? style.majorTickLength : style.minorTickLength
@@ -525,6 +761,12 @@ final class RulerCanvasView: NSView {
                 line(context, from: NSPoint(x: edge, y: offset), to: NSPoint(x: end, y: offset))
                 if let label = tick.label {
                     let text = label as NSString
+                    var attributes = attributes
+                    let width = text.size(withAttributes: attributes).width
+                    if width > rect.width - 2 {
+                        attributes[.font] = NSFont(descriptor: style.font.fontDescriptor,
+                                                   size: style.font.pointSize * (rect.width - 2) / width)
+                    }
                     let x = side == .left ? rect.minX + 1 : max(rect.minX + 1, rect.maxX - text.size(withAttributes: attributes).width - 1)
                     text.draw(at: NSPoint(x: x, y: offset + 2), withAttributes: attributes)
                 }

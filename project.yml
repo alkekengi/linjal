@@ -9,7 +9,7 @@ targets:
   Linjal:
     type: application
     platform: macOS
-    sources: [LinjalApp]
+    sources: [LinjalApp, Translations]
     dependencies:
       - package: LinjalCore
         product: LinjalCore

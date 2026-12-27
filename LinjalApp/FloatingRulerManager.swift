@@ -12,6 +12,8 @@ final class FloatingRulerManager {
     let primaryPanel = RulerPanel()
     private let controller: RulerController
     private var extraRulers: [FloatingRuler] = []
+    /// Full Screen mode: one panel for each display the primary panel is not on.
+    private var displayPanels: [String: RulerPanel] = [:]
     private var nextID = 1
     private var overlaysVisible = false
     private var mouseMonitors: [Any] = []
@@ -22,6 +24,11 @@ final class FloatingRulerManager {
     init(controller: RulerController) {
         self.controller = controller
         configure(primaryPanel)
+        // Covers every menu of the app: the one in the menu bar and those opened with a right click.
+        NotificationCenter.default.addObserver(self, selector: #selector(menuDidOpen),
+                                               name: NSMenu.didBeginTrackingNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(menuDidClose),
+                                               name: NSMenu.didEndTrackingNotification, object: nil)
     }
 
     var floatingRulers: [(id: Int, isShown: Bool)] {
@@ -30,10 +37,12 @@ final class FloatingRulerManager {
 
     @discardableResult
     func addFloatingRuler(on display: NSScreen? = nil) -> Int {
+        controller.showIfHidden()
         let id = nextID
         nextID += 1
         let offset = CGFloat((id - 1) % 8 + 1) * 28
         let panel = RulerPanel(on: display, autosaveName: nil, offset: offset)
+        panel.name = L("Ruler %@", String(id))
         configure(panel)
         extraRulers.append(FloatingRuler(id: id, panel: panel))
         panel.update(settings: projection(of: controller.settings, for: panel))
@@ -56,11 +65,41 @@ final class FloatingRulerManager {
 
     func panelSettingsDidChange(_ panel: RulerPanel) {
         if panel === primaryPanel {
-            for ruler in extraRulers {
-                ruler.panel.update(settings: projection(of: panel.settings, for: ruler.panel))
+            syncDisplays()
+            for other in panels where other !== primaryPanel {
+                other.update(settings: projection(of: panel.settings, for: other))
             }
         }
         syncKeyboardContext()
+    }
+
+    func panelDisplayDidChange(_ panel: RulerPanel) {
+        if panel === primaryPanel { syncDisplays() }
+    }
+
+    /// Matches the panels to the connected displays. Annotations of missing displays stay in the settings.
+    private func syncDisplays() {
+        var missing: [String: NSScreen] = [:]
+        if let primaryKey = primaryPanel.pinnedDisplayKey {
+            if controller.settings.activeDisplay != primaryKey {
+                controller.dispatch(.activateDisplay(primaryKey))
+            }
+            for screen in NSScreen.screens {
+                if let key = RulerPanel.displayKey(screen), key != primaryKey { missing[key] = screen }
+            }
+        }
+        for (key, panel) in displayPanels where missing[key] == nil {
+            displayPanels[key] = nil
+            panel.setVisible(false)
+            panel.close()
+        }
+        for (key, screen) in missing where displayPanels[key] == nil {
+            let panel = RulerPanel(on: screen, autosaveName: nil, staysOnDisplay: true)
+            displayPanels[key] = panel
+            configure(panel)
+            panel.update(settings: projection(of: controller.settings, for: panel))
+            panel.setVisible(overlaysVisible)
+        }
     }
 
     func panelVisibilityDidChange(_ panel: RulerPanel, visible: Bool) {
@@ -69,16 +108,26 @@ final class FloatingRulerManager {
             for ruler in extraRulers {
                 ruler.panel.setVisible(visible && ruler.isShown)
             }
+            for panel in displayPanels.values { panel.setVisible(visible) }
             if visible { startMonitoringMouse() } else { stopMonitoringMouse() }
         }
         syncKeyboardContext()
     }
 
+    /// The pointer is not followed while a menu is open: it makes the menu stutter.
+    @objc private func menuDidOpen() { stopMonitoringMouse() }
+
+    @objc private func menuDidClose() {
+        guard overlaysVisible else { return }
+        startMonitoringMouse()
+        refreshMouseState(force: true)
+    }
+
     func panelSelectionDidChange(_ panel: RulerPanel) {
-        if panel.selectedMarkerID != nil {
+        if panel.selectedGuideID != nil {
             let previous = selectedPanel
             selectedPanel = panel
-            if let previous, previous !== panel { selectMarker(nil, in: previous) }
+            if let previous, previous !== panel { selectGuide(nil, in: previous) }
         } else if selectedPanel === panel {
             selectedPanel = nil
         }
@@ -95,69 +144,108 @@ final class FloatingRulerManager {
     func attachSideUnderCursor() {
         let point = NSEvent.mouseLocation
         guard let panel = panelReceivingMouse(at: point), let side = panel.sideUnderMouse() else { return }
-        if let display = RulerPanel.display(at: point) {
+        if controller.settings.mode == .floating, let display = RulerPanel.display(at: point) {
             primaryPanel.targetPinnedDisplay(display)
         }
         controller.dispatch(.attachSide(side))
     }
 
-    func addRule(axis: RuleAxis) {
-        let panel = keyboardPanel ?? primaryPanel
-        guard let (side, points) = panel.rulePlacement(axis: axis) else { return }
-        selectMarker(addMarker(side: side, points: points, in: panel), in: panel)
+    /// Adds a guide under the pointer, or in the middle when asked from the menu.
+    func addGuide(axis: GuideAxis, centered: Bool = false) {
+        controller.showIfHidden()
+        let point = NSEvent.mouseLocation
+        let floating = extraRulers.reversed().map(\.panel).first { $0.isVisible && $0.frame.contains(point) }
+        let display = RulerPanel.display(at: point).flatMap(RulerPanel.displayKey).flatMap { displayPanels[$0] }
+        let panel = floating ?? display ?? primaryPanel
+        let points = centered ? (panel.maximumGuidePosition(axis: axis) / 2).rounded()
+            : panel.guidePosition(atScreen: point, axis: axis)
+        dispatch(.addGuide(id: UUID(), axis: axis, points: points), in: panel)
+        if controller.settings.guidesHidden { controller.dispatch(.toggleGuidesHidden) }
     }
 
-    func selectNextMarker() {
-        guard let panel = keyboardPanel else { return }
-        let ordered = panel.settings.markers.sorted { first, second in
-            if first.side != second.side { return first.side.rawValue < second.side.rawValue }
-            return first.points < second.points
+    /// Everything that can be cleared on its own: each display, then each floating ruler.
+    var clearTargets: [(name: String, isEmpty: Bool, panel: RulerPanel)] {
+        panels.map { panel in
+            let display = NSScreen.screens.first { panel.pinnedDisplayKey != nil && RulerPanel.displayKey($0) == panel.pinnedDisplayKey }
+            let annotations = panel.settings.annotations
+            return (panel.name ?? display?.localizedName ?? L("Floating Panel"),
+                    annotations.guides.isEmpty && annotations.measurements.isEmpty, panel)
         }
-        guard !ordered.isEmpty else { return }
-        let current = ordered.firstIndex { $0.id == panel.selectedMarkerID } ?? -1
-        selectMarker(ordered[(current + 1) % ordered.count].id, in: panel)
     }
 
-    func nudgeSelectedMarker(axis: RuleAxis, forward: Bool) {
-        guard let panel = keyboardPanel, let id = panel.selectedMarkerID,
-              let marker = panel.settings.markers.first(where: { $0.id == id }) else { return }
-        let horizontal = marker.side == .top || marker.side == .bottom
-        guard (axis == .horizontal) == horizontal else { return }
+    func clear(_ panel: RulerPanel) { dispatch(.clearAllAnnotations, in: panel) }
+
+    /// Runs a clear command on every connected display and floating ruler.
+    func clearEverywhere(_ command: RulerCommand) {
+        for panel in panels { dispatch(command, in: panel) }
+    }
+
+    func selectNextGuide() {
+        guard let panel = keyboardPanel else { return }
+        guard !panel.settings.guidesLocked, !panel.settings.guidesHidden else { return }
+        let ids = [GuideAxis.horizontal, .vertical].flatMap { axis in
+            panel.settings.guides.filter { $0.axis == axis }.sorted { $0.points < $1.points }.map(\.id)
+        }
+        guard !ids.isEmpty else { return }
+        let current = ids.firstIndex { $0 == panel.selectedGuideID } ?? -1
+        panel.holdKeyboard()
+        selectGuide(ids[(current + 1) % ids.count], in: panel)
+    }
+
+    func nudgeSelectedGuide(axis: GuideAxis, forward: Bool) {
+        guard let panel = keyboardPanel, let id = panel.selectedGuideID,
+              let guide = panel.settings.guides.first(where: { $0.id == id }) else { return }
+        // A horizontal guide moves vertically, and the other way round.
+        guard guide.axis != axis else { return }
         let unit = panel.settings.unit
-        let display = DisplayContext(pixelsPerPoint: Double(panel.backingScaleFactor))
-        let step = RulerMath.precisionStep(for: unit) * unit.pointsPerUnit(display)
-        dispatch(.moveMarker(id: id, pointsDelta: forward ? step : -step), in: panel)
+        let step = RulerMath.precisionStep(for: unit) * unit.pointsPerUnit(panel.displayContext)
+        let points = guide.points + (forward ? step : -step)
+        panel.holdKeyboard()
+        dispatch(.moveGuide(id: id, points: min(points, panel.maximumGuidePosition(axis: guide.axis))), in: panel)
     }
 
-    func deleteSelectedMarker() {
-        guard let panel = keyboardPanel, let id = panel.selectedMarkerID else { return }
-        dispatch(.removeMarker(id: id), in: panel)
+    func deleteSelectedGuide() {
+        guard let panel = keyboardPanel, let id = panel.selectedGuideID else { return }
+        dispatch(.removeGuide(id: id), in: panel)
     }
 
-    func clearMarkerSelection() {
+    func clearSelection() {
         guard let selectedPanel else { return }
-        selectMarker(nil, in: selectedPanel)
+        selectGuide(nil, in: selectedPanel)
     }
 
     private func configure(_ panel: RulerPanel) {
         panel.rulerManager = self
-        panel.setMarkerHandlers(
-            add: { [weak self, weak panel] side, points in
-                guard let panel else { return nil }
-                return self?.addMarker(side: side, points: points, in: panel)
+        panel.setSelectionHandler { [weak self, weak panel] id in
+            guard let panel else { return }
+            self?.selectGuide(id, in: panel)
+        }
+        panel.setGuideHandlers(
+            add: { [weak self, weak panel] id, axis, points in
+                guard let self, let panel else { return }
+                self.dispatch(.addGuide(id: id, axis: axis, points: points), in: panel)
+                if self.controller.settings.guidesHidden { self.controller.dispatch(.toggleGuidesHidden) }
             },
-            select: { [weak self, weak panel] id in
+            move: { [weak self, weak panel] id, points in
                 guard let panel else { return }
-                self?.selectMarker(id, in: panel)
+                self?.dispatch(.moveGuide(id: id, points: points), in: panel)
             },
-            move: { [weak self, weak panel] id, delta in
+            remove: { [weak self, weak panel] id in
                 guard let panel else { return }
-                self?.dispatch(.moveMarker(id: id, pointsDelta: delta), in: panel)
+                self?.dispatch(.removeGuide(id: id), in: panel)
+            },
+            color: { [weak self, weak panel] id, color in
+                guard let panel else { return }
+                self?.dispatch(.setGuideColor(id: id, color: color), in: panel)
             }
         )
         panel.setMeasurementHandler { [weak self, weak panel] side, start, end in
             guard let panel else { return }
             self?.dispatch(.addMeasurement(side: side, startPoints: start, endPoints: end), in: panel)
+        }
+        panel.setMeasurementColorHandler { [weak self, weak panel] id, color in
+            guard let panel else { return }
+            self?.dispatch(.setMeasurementColor(id: id, color: color), in: panel)
         }
         panel.setMeasurementRemovalHandler { [weak self, weak panel] id in
             guard let panel else { return }
@@ -167,46 +255,46 @@ final class FloatingRulerManager {
 
     private func projection(of preferences: RulerSettings, for panel: RulerPanel) -> RulerSettings {
         var projected = preferences
-        projected.mode = .floating
-        projected.markers = panel.settings.markers
-        projected.measurements = panel.settings.measurements
+        projected.otherDisplays = [:]
+        if let key = displayKey(of: panel) {
+            projected.activeDisplay = key
+            projected.annotations = preferences.otherDisplays[key] ?? RulerAnnotations()
+        } else {
+            projected.mode = .floating
+            projected.activeDisplay = nil
+            projected.annotations = panel.settings.annotations
+        }
         return projected
     }
 
-    private func addMarker(side: RulerSide, points: Double, in panel: RulerPanel) -> UUID? {
-        if panel === primaryPanel { return controller.addMarker(side: side, points: points) }
-        let count = panel.settings.markers.count
-        dispatch(.addMarker(side: side, points: points), in: panel)
-        return panel.settings.markers.count > count ? panel.settings.markers.last?.id : nil
+    private func displayKey(of panel: RulerPanel) -> String? {
+        displayPanels.first { $0.value === panel }?.key
     }
 
-    private func selectMarker(_ id: UUID?, in panel: RulerPanel) {
+    private func selectGuide(_ id: UUID?, in panel: RulerPanel) {
         if panel === primaryPanel {
-            controller.selectMarker(id)
+            controller.selectGuide(id)
         } else {
-            panel.selectMarker(id)
+            panel.selectGuide(id)
         }
     }
 
     private func dispatch(_ command: RulerCommand, in panel: RulerPanel) {
         if panel === primaryPanel {
             controller.dispatch(command)
+        } else if let key = displayKey(of: panel) {
+            controller.dispatch(command, display: key)
         } else {
-            let settings = RulerReducer.apply(command, to: panel.settings)
-            if let id = panel.selectedMarkerID, !settings.markers.contains(where: { $0.id == id }) {
-                panel.selectMarker(nil)
-            }
-            panel.update(settings: settings)
+            panel.update(settings: RulerReducer.apply(command, to: panel.settings))
         }
     }
 
     private var panels: [RulerPanel] {
-        [primaryPanel] + extraRulers.map(\.panel)
+        [primaryPanel] + displayPanels.values + extraRulers.map(\.panel)
     }
 
     private var keyboardPanel: RulerPanel? {
-        if let panel = panelReceivingMouse(at: NSEvent.mouseLocation), panel.isHoveringBand { return panel }
-        guard let selectedPanel, selectedPanel.isVisible else { return nil }
+        guard let selectedPanel, selectedPanel.wantsKeyboard else { return nil }
         return selectedPanel
     }
 

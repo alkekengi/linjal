@@ -7,36 +7,49 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let alwaysVisible: Bool
         let appearInCapture: Bool
         let mode: RulerMode
-        let sides: Set<RulerSide>
-        let unit: RulerUnit
-        let theme: RulerTheme
+        let guidesLocked: Bool
+        let currentColor: Int
+        let guidesHidden: Bool
 
         init(_ settings: RulerSettings) {
             alwaysVisible = settings.alwaysVisible
             appearInCapture = settings.appearInCapture
             mode = settings.mode
-            sides = settings.sides
-            unit = settings.unit
-            theme = settings.theme
+            guidesLocked = settings.guidesLocked
+            currentColor = settings.currentColor
+            guidesHidden = settings.guidesHidden
         }
     }
 
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let controller: RulerController
     private weak var floatingRulerManager: FloatingRulerManager?
     private weak var floatingRulersMenu: NSMenu?
+    private weak var clearMenu: NSMenu?
+    private weak var visibilityItem: NSMenuItem?
+    private let commands: AppCommands
     private var checkableItems: [(item: NSMenuItem, isChecked: (CheckmarkSettings) -> Bool)] = []
     private var displayedCheckmarks: CheckmarkSettings?
 
-    init(controller: RulerController, floatingRulerManager: FloatingRulerManager? = nil) {
+    init(controller: RulerController, commands: AppCommands, floatingRulerManager: FloatingRulerManager? = nil) {
+        self.commands = commands
         self.controller = controller
         self.floatingRulerManager = floatingRulerManager
         super.init()
-        statusItem.button?.title = "Ruler"
+        statusItem.button?.image = MenuBarIcon.make()
+        statusItem.button?.toolTip = "Linjal"
+        statusItem.button?.setAccessibilityTitle("Linjal")
         let menu = makeMenu()
         menu.delegate = self
         update(settings: controller.settings)
         statusItem.menu = menu
+    }
+
+    /// The menu bar is the only sign left when everything is hidden: say so in the icon and in the command.
+    func update(isVisible: Bool) {
+        visibilityItem?.title = isVisible ? L("Hide Linjal") : L("Show Linjal")
+        statusItem.button?.appearsDisabled = !isVisible
+        statusItem.button?.toolTip = isVisible ? "Linjal" : L("Linjal (hidden)")
     }
 
     func update(settings: RulerSettings) {
@@ -54,104 +67,87 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        let visibilityItem = item("Show/Hide Ruler", action: #selector(toggleVisibility), key: "t")
+        let visibilityItem = item(L("Hide Linjal"), action: #selector(toggleVisibility), key: "t")
         visibilityItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(visibilityItem)
-        let alwaysVisibleItem = checkableItem("Always Visible", action: #selector(toggleAlwaysVisible)) {
+        self.visibilityItem = visibilityItem
+        let alwaysVisibleItem = checkableItem(L("Always Visible"), action: #selector(toggleAlwaysVisible)) {
             $0.alwaysVisible
         }
         menu.addItem(alwaysVisibleItem)
-        let captureItem = checkableItem("Show in Screenshots and Recordings", action: #selector(toggleAppearInCapture)) {
+        let captureItem = checkableItem(L("Show in Screenshots and Recordings"), action: #selector(toggleAppearInCapture)) {
             $0.appearInCapture
         }
         menu.addItem(captureItem)
         menu.addItem(.separator())
-        menu.addItem(item("Supported Features...", action: #selector(showSupportedFeatures)))
-        menu.addItem(.separator())
-        let modes = NSMenu(title: "Mode")
-        for (title, mode) in [("Floating Panel", RulerMode.floating), ("Full Screen", .screenPinned)] {
+        let modes = NSMenu(title: L("Mode"))
+        for (title, mode) in [(L("Floating Panel"), RulerMode.floating), (L("Full Screen"), .screenPinned)] {
             let item = checkableItem(title, action: #selector(setMode(_:))) { $0.mode == mode }
             item.representedObject = mode.rawValue
             modes.addItem(item)
         }
-        let modeItem = NSMenuItem(title: "Mode", action: nil, keyEquivalent: "")
+        let modeItem = NSMenuItem(title: L("Mode"), action: nil, keyEquivalent: "")
         modeItem.submenu = modes
         menu.addItem(modeItem)
 
-        let sides = NSMenu(title: "Sides")
-        for side in RulerSide.allCases {
-            let item = checkableItem(side.rawValue.capitalized, action: #selector(toggleSide(_:))) {
-                $0.sides.contains(side)
-            }
-            item.representedObject = side.rawValue
-            sides.addItem(item)
-        }
-        let sidesItem = NSMenuItem(title: "Sides", action: nil, keyEquivalent: "")
-        sidesItem.submenu = sides
-        menu.addItem(sidesItem)
-
-        let rules = NSMenu(title: "Rules")
-        let horizontalRule = item("Add Horizontal Rule", action: #selector(addHorizontalRule), key: "h")
+        let rules = NSMenu(title: L("Guides"))
+        let horizontalRule = item(L("Add Horizontal Guide"), action: #selector(addHorizontalGuide), key: "h")
         horizontalRule.keyEquivalentModifierMask = [.option, .shift]
         rules.addItem(horizontalRule)
-        let verticalRule = item("Add Vertical Rule", action: #selector(addVerticalRule), key: "v")
+        let verticalRule = item(L("Add Vertical Guide"), action: #selector(addVerticalGuide), key: "v")
         verticalRule.keyEquivalentModifierMask = [.option, .shift]
         rules.addItem(verticalRule)
         rules.addItem(.separator())
-        rules.addItem(item("Supported Features...", action: #selector(showSupportedFeatures)))
-        let rulesItem = NSMenuItem(title: "Rules", action: nil, keyEquivalent: "")
+        let lockItem = checkableItem(L("Lock Guides"), action: #selector(toggleGuidesLocked)) { $0.guidesLocked }
+        lockItem.keyEquivalent = "l"
+        lockItem.keyEquivalentModifierMask = [.option, .shift]
+        rules.addItem(lockItem)
+        let hideItem = checkableItem(L("Hide Guides"), action: #selector(toggleGuidesHidden)) { $0.guidesHidden }
+        hideItem.keyEquivalent = "g"
+        hideItem.keyEquivalentModifierMask = [.option, .shift]
+        rules.addItem(hideItem)
+        rules.addItem(.separator())
+        let colors = NSMenu(title: L("Color for New Guides"))
+        for (index, name) in RulerThemeStyle.guideColorNames.enumerated() {
+            let entry = checkableItem(name, action: #selector(setCurrentColor(_:))) { $0.currentColor == index }
+            entry.image = RulerThemeStyle.swatch(index)
+            entry.tag = index
+            colors.addItem(entry)
+        }
+        let colorsItem = NSMenuItem(title: L("Color for New Guides"), action: nil, keyEquivalent: "")
+        colorsItem.submenu = colors
+        rules.addItem(colorsItem)
+        let rulesItem = NSMenuItem(title: L("Guides"), action: nil, keyEquivalent: "")
         rulesItem.submenu = rules
         menu.addItem(rulesItem)
 
-        let floatingRulers = NSMenu(title: "Floating Rulers")
-        floatingRulers.addItem(item("Add Floating Ruler", action: #selector(addFloatingRuler)))
-        let floatingRulersItem = NSMenuItem(title: "Floating Rulers", action: nil, keyEquivalent: "")
+        let floatingRulers = NSMenu(title: L("Floating Rulers"))
+        floatingRulers.addItem(item(L("Add Floating Ruler"), action: #selector(addFloatingRuler)))
+        let floatingRulersItem = NSMenuItem(title: L("Floating Rulers"), action: nil, keyEquivalent: "")
         floatingRulersItem.submenu = floatingRulers
         floatingRulersMenu = floatingRulers
+        floatingRulers.delegate = self
         menu.addItem(floatingRulersItem)
 
-        let units = NSMenu(title: "Units")
-        for unit in RulerUnit.allCases {
-            let item = checkableItem(unit.symbol, action: #selector(setUnit(_:))) { $0.unit == unit }
-            item.representedObject = unit.rawValue
-            units.addItem(item)
-        }
-        let unitsItem = NSMenuItem(title: "Units", action: nil, keyEquivalent: "")
-        unitsItem.submenu = units
-        menu.addItem(unitsItem)
-
-        let themes = NSMenu(title: "Theme")
-        for theme in RulerTheme.allCases {
-            let item = checkableItem(themeTitle(theme), action: #selector(setTheme(_:))) { $0.theme == theme }
-            item.representedObject = theme.rawValue
-            themes.addItem(item)
-        }
-        let themeItem = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
-        themeItem.submenu = themes
-        menu.addItem(themeItem)
-
         menu.addItem(.separator())
-        let clearMenu = NSMenu(title: "Clear")
-        clearMenu.addItem(item("Horizontal Lines", action: #selector(clearHorizontalLines)))
-        clearMenu.addItem(item("Vertical Lines", action: #selector(clearVerticalLines)))
-        clearMenu.addItem(item("Overlays", action: #selector(clearOverlays)))
-        clearMenu.addItem(item("All", action: #selector(clearAllAnnotations)))
-        let clearItem = NSMenuItem(title: "Clear", action: nil, keyEquivalent: "")
+        let clearMenu = NSMenu(title: L("Clear"))
+        clearMenu.autoenablesItems = false
+        clearMenu.delegate = self
+        self.clearMenu = clearMenu
+        updateClearMenu()
+        let clearItem = NSMenuItem(title: L("Clear"), action: nil, keyEquivalent: "")
         clearItem.submenu = clearMenu
         menu.addItem(clearItem)
-        menu.addItem(item("Reset Settings", action: #selector(reset)))
-        menu.addItem(item("Quit Linjal", action: #selector(quit), key: "q"))
+        menu.addItem(.separator())
+        commands.items().forEach(menu.addItem)
+        menu.addItem(.separator())
+        menu.addItem(item(L("Quit Linjal"), action: #selector(quit), key: "q"))
         return menu
     }
 
     @objc private func setMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let mode = RulerMode(rawValue: raw) else { return }
         controller.dispatch(.setMode(mode))
-    }
-
-    @objc private func toggleSide(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let side = RulerSide(rawValue: raw) else { return }
-        controller.dispatch(.toggleSide(side))
     }
 
     private func item(_ title: String, action: Selector, key: String = "") -> NSMenuItem {
@@ -170,64 +166,18 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
-    @objc private func setUnit(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let unit = RulerUnit(rawValue: raw) else { return }
-        controller.dispatch(.setUnit(unit))
-    }
-
-    private func themeTitle(_ theme: RulerTheme) -> String {
-        switch theme {
-        case .apple: "Apple"
-        case .cyberpunk: "Cyberpunk"
-        case .brutalism: "Brutalism"
-        case .minimal: "Minimal"
-        case .windows: "Windows Style"
-        case .cartoon: "Cartoon Style"
-        case .architect: "Architect Style"
-        case .invisible: "Invisible"
-        }
-    }
-
-    @objc private func setTheme(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let theme = RulerTheme(rawValue: raw) else { return }
-        controller.dispatch(.setTheme(theme))
-    }
-
     @objc private func toggleVisibility() { controller.toggleVisibility() }
     @objc private func toggleAlwaysVisible() { controller.dispatch(.toggleAlwaysVisible) }
     @objc private func toggleAppearInCapture() { controller.dispatch(.toggleAppearInCapture) }
-    @objc private func addHorizontalRule() { controller.addRule(axis: .horizontal) }
-    @objc private func addVerticalRule() { controller.addRule(axis: .vertical) }
-    @objc private func showSupportedFeatures() {
-        let features = [
-            "Modes: Floating Panel, Full Screen (screen-pinned)",
-            "Sides: top, bottom, left, right, toggled independently",
-            "Units: px, pt, mm, cm, in",
-            "Markers: click or drag on a ruler to add and move a marker, clear all",
-            "Drag measurements: Shift-drag along a ruler to measure a span",
-            "Perpendicular drag: pull away from a ruler to create a line at the fixed value",
-            "Floating Rulers: add or remove independent panels",
-            "Clear submenu: remove horizontal lines, vertical lines, overlays, or all",
-            "Themes: Apple, Cyberpunk, Brutalism, Minimal, Windows Style, Cartoon Style, Architect Style, Invisible",
-            "Hover readout: live position under the pointer",
-            "Hotkeys: Option+Shift+T show or hide, A attach side, H horizontal rule, V vertical rule",
-            "Ruler keyboard: hover or select a marker, then Tab cycles markers, arrow keys nudge, Delete removes, Escape exits",
-            "Click-through: mouse events ignored outside ruler bands",
-            "Capture visibility: toggle to show the ruler in screenshots and screen recordings",
-            "Always Visible: keep selected sides visible in Full Screen mode; turn off for screen-edge auto-hide"
-        ]
-        let alert = NSAlert()
-        alert.messageText = "Supported Features"
-        alert.informativeText = features.joined(separator: "\n")
-        alert.addButton(withTitle: "OK")
-        NSApp.activate(ignoringOtherApps: true)
-        _ = alert.runModal()
-    }
-    @objc private func clearHorizontalLines() { controller.clearLines(axis: .horizontal) }
-    @objc private func clearVerticalLines() { controller.clearLines(axis: .vertical) }
-    @objc private func clearOverlays() { controller.clearOverlays() }
-    @objc private func clearAllAnnotations() { controller.clearAllAnnotations() }
-    @objc private func reset() { controller.dispatch(.reset) }
+    @objc private func addHorizontalGuide() { floatingRulerManager?.addGuide(axis: .horizontal, centered: true) }
+    @objc private func addVerticalGuide() { floatingRulerManager?.addGuide(axis: .vertical, centered: true) }
+    @objc private func setCurrentColor(_ sender: NSMenuItem) { controller.dispatch(.setCurrentColor(sender.tag)) }
+    @objc private func toggleGuidesLocked() { controller.dispatch(.toggleGuidesLocked) }
+    @objc private func toggleGuidesHidden() { controller.dispatch(.toggleGuidesHidden) }
+    @objc private func clearHorizontalLines() { floatingRulerManager?.clearEverywhere(.clearLines(sides: [.top, .bottom])) }
+    @objc private func clearVerticalLines() { floatingRulerManager?.clearEverywhere(.clearLines(sides: [.left, .right])) }
+    @objc private func clearMeasurements() { floatingRulerManager?.clearEverywhere(.clearMeasurements) }
+    @objc private func clearAllAnnotations() { floatingRulerManager?.clearEverywhere(.clearAllAnnotations) }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func addFloatingRuler() {
@@ -238,11 +188,46 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         floatingRulerManager?.removeFloatingRuler(id: sender.tag)
     }
 
+    /// One entry per display and floating ruler, then what applies to all of them.
+    private func updateClearMenu() {
+        guard let clearMenu else { return }
+        clearMenu.removeAllItems()
+        let targets = floatingRulerManager?.clearTargets ?? []
+        for target in targets {
+            let entry = item(target.name, action: #selector(clearTarget(_:)))
+            entry.representedObject = target.panel
+            entry.isEnabled = !target.isEmpty
+            clearMenu.addItem(entry)
+        }
+        clearMenu.addItem(.separator())
+        let hasGuides = { (axis: GuideAxis) in targets.contains { $0.panel.settings.guides.contains { $0.axis == axis } } }
+        for (title, action, enabled) in [
+            (L("All Horizontal Lines"), #selector(clearHorizontalLines), hasGuides(.horizontal) || hasMeasurements(targets, [.top, .bottom])),
+            (L("All Vertical Lines"), #selector(clearVerticalLines), hasGuides(.vertical) || hasMeasurements(targets, [.left, .right])),
+            (L("All Measurements"), #selector(clearMeasurements), hasMeasurements(targets, RulerSide.allCases)),
+            (L("Everything"), #selector(clearAllAnnotations), targets.contains { !$0.isEmpty })
+        ] {
+            let entry = item(title, action: action)
+            entry.isEnabled = enabled
+            clearMenu.addItem(entry)
+        }
+    }
+
+    private func hasMeasurements(_ targets: [(name: String, isEmpty: Bool, panel: RulerPanel)], _ sides: [RulerSide]) -> Bool {
+        targets.contains { $0.panel.settings.measurements.contains { sides.contains($0.side) } }
+    }
+
+    @objc private func clearTarget(_ sender: NSMenuItem) {
+        guard let panel = sender.representedObject as? RulerPanel else { return }
+        floatingRulerManager?.clear(panel)
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
+        if menu === clearMenu { updateClearMenu() }
         guard menu === floatingRulersMenu, let manager = floatingRulerManager else { return }
         while menu.items.count > 1 { menu.removeItem(at: menu.items.count - 1) }
         for ruler in manager.floatingRulers {
-            let entry = item("Remove Ruler \(ruler.id)", action: #selector(removeFloatingRuler(_:)))
+            let entry = item(L("Remove Ruler %@", String(ruler.id)), action: #selector(removeFloatingRuler(_:)))
             entry.tag = ruler.id
             menu.addItem(entry)
         }

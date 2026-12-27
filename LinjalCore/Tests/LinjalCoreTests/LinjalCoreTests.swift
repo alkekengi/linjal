@@ -43,9 +43,9 @@ final class LinjalCoreTests: XCTestCase {
         XCTAssertEqual(defaults.mode, .screenPinned)
         XCTAssertEqual(defaults.sides, [.top, .left])
         XCTAssertEqual(defaults.unit, .px)
-        XCTAssertEqual(defaults.theme, .apple)
+        XCTAssertEqual(defaults.theme, .normal)
         XCTAssertTrue(defaults.alwaysVisible)
-        XCTAssertEqual(RulerReducer.apply(.reset, to: RulerSettings(mode: .floating, sides: [.right], unit: .cm, theme: .cyberpunk, alwaysVisible: false)), defaults)
+        XCTAssertEqual(RulerReducer.apply(.reset, to: RulerSettings(mode: .floating, sides: [.right], unit: .cm, theme: .invisible, alwaysVisible: false)), defaults)
     }
 
     func testAlwaysVisibleToggleAndCodable() throws {
@@ -67,6 +67,14 @@ final class LinjalCoreTests: XCTestCase {
             XCTAssertEqual(settings.theme, theme)
             XCTAssertEqual(settings.unit, .mm)
             XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: JSONEncoder().encode(settings)), settings)
+        }
+    }
+
+    func testUnknownThemesBecomeNormal() throws {
+        for name in ["apple", "future"] {
+            let settings = try JSONDecoder().decode(RulerSettings.self, from: Data("{\"theme\":\"\(name)\",\"unit\":\"cm\"}".utf8))
+            XCTAssertEqual(settings.theme, .normal)
+            XCTAssertEqual(settings.unit, .cm)
         }
     }
 
@@ -118,66 +126,35 @@ final class LinjalCoreTests: XCTestCase {
         XCTAssertEqual(RulerMath.format(1.125, step: 0.005), "1.125")
     }
 
-    func testMarkerAdd() {
-        var settings = RulerSettings()
-        for value in [-1, Double.nan, .infinity] {
-            settings = RulerReducer.apply(.addMarker(side: .top, points: value), to: settings)
-        }
-        XCTAssertTrue(settings.markers.isEmpty)
-        settings = RulerReducer.apply(.addMarker(side: .top, points: 100), to: settings)
-        let first = settings.markers[0]
-        settings = RulerReducer.apply(.addMarker(side: .top, points: 0), to: settings)
-        XCTAssertEqual(settings.markers.first, first)
-        XCTAssertEqual(settings.markers.last?.points, 0)
-        settings = RulerReducer.apply(.addMarker(side: .left, points: 100), to: settings)
-        settings = RulerReducer.apply(.addMarker(side: .top, points: 100.51), to: settings)
-        XCTAssertEqual(settings.markers.map(\.colorIndex), [0, 1, 2, 3])
-        XCTAssertEqual(Set(settings.markers.map(\.id)).count, 4)
-    }
-
-    func testMarkerMoveRemoveClearAndReset() {
-        var settings = RulerReducer.apply(.addMarker(side: .top, points: 100), to: RulerSettings())
-        let id = settings.markers[0].id
-        settings = RulerReducer.apply(.moveMarker(id: id, pointsDelta: 20), to: settings)
-        XCTAssertEqual(settings.markers[0].points, 120)
-        settings = RulerReducer.apply(.moveMarker(id: id, pointsDelta: -200), to: settings)
-        XCTAssertEqual(settings.markers[0].points, 0)
-        XCTAssertEqual(RulerReducer.apply(.moveMarker(id: id, pointsDelta: .nan), to: settings), settings)
-        XCTAssertTrue(RulerReducer.apply(.removeMarker(id: id), to: settings).markers.isEmpty)
-        XCTAssertTrue(RulerReducer.apply(.clearMarkers, to: settings).markers.isEmpty)
-        XCTAssertTrue(RulerReducer.apply(.reset, to: settings).markers.isEmpty)
-    }
-
-    func testMarkerCodableAndLegacySettings() throws {
-        let settings = RulerReducer.apply(.addMarker(side: .right, points: 42), to: RulerSettings())
-        let data = try JSONEncoder().encode(settings)
-        XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: data), settings)
-        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        legacy.removeValue(forKey: "markers")
-        legacy.removeValue(forKey: "theme")
-        let decoded = try JSONDecoder().decode(RulerSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
-        XCTAssertTrue(decoded.markers.isEmpty)
-        XCTAssertEqual(decoded.unit, settings.unit)
-        XCTAssertEqual(decoded.theme, .apple)
+    func testPhysicalUnitsFollowTheDisplay() {
+        // MacBook Air 13.6": 1470 x 956 points on 290.6 x 189 mm.
+        let density = DisplayContext.pointsPerMillimeter(widthPoints: 1470, heightPoints: 956,
+                                                         widthMillimeters: 290.57, heightMillimeters: 188.97)
+        let laptop = DisplayContext(pixelsPerPoint: 2, pointsPerMillimeter: density)
+        XCTAssertEqual(RulerConversion.value(1470, .cm, laptop), 29.06, accuracy: 0.01)
+        XCTAssertEqual(RulerConversion.value(1470, .inch, laptop), 11.44, accuracy: 0.01)
+        XCTAssertEqual(RulerConversion.value(1470, .px, laptop), 2940)
+        XCTAssertEqual(DisplayContext.pointsPerMillimeter(widthPoints: 1920, heightPoints: 1080, widthMillimeters: 0,
+                                                          heightMillimeters: 0), DisplayContext.defaultPointsPerMillimeter)
     }
 
     func testSettingsDecodeUnknownAndMissingValues() throws {
         let json = """
         {"mode":"future", "sides":["future", "right"], "unit":"future", "theme":"future",
-         "markers":[{"id":"00000000-0000-0000-0000-000000000001", "side":"top", "points":42, "colorIndex":1}]}
+         "guides":[{"id":"00000000-0000-0000-0000-000000000001", "axis":"vertical", "points":42, "colorIndex":1}]}
         """
         let settings = try JSONDecoder().decode(RulerSettings.self, from: Data(json.utf8))
         XCTAssertEqual(settings.mode, .screenPinned)
         XCTAssertEqual(settings.sides, [.right])
         XCTAssertEqual(settings.unit, .px)
-        XCTAssertEqual(settings.theme, .apple)
-        XCTAssertEqual(settings.markers, [RulerMarker(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, side: .top, points: 42, colorIndex: 1)])
+        XCTAssertEqual(settings.theme, .normal)
+        XCTAssertEqual(settings.guides, [RulerGuide(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, axis: .vertical, points: 42, colorIndex: 1)])
 
         let missing = try JSONDecoder().decode(RulerSettings.self, from: Data("{}".utf8))
         XCTAssertEqual(missing, RulerSettings())
 
-        let unknownSides = try JSONDecoder().decode(RulerSettings.self, from: Data("{\"sides\":[\"future\"],\"mode\":\"floating\",\"unit\":\"mm\",\"theme\":\"minimal\"}".utf8))
-        XCTAssertEqual(unknownSides, RulerSettings(mode: .floating, unit: .mm, theme: .minimal))
+        let unknownSides = try JSONDecoder().decode(RulerSettings.self, from: Data("{\"sides\":[\"future\"],\"mode\":\"floating\",\"unit\":\"mm\",\"theme\":\"invisible\"}".utf8))
+        XCTAssertEqual(unknownSides, RulerSettings(mode: .floating, unit: .mm, theme: .invisible))
 
         let emptySides = try JSONDecoder().decode(RulerSettings.self, from: Data("{\"sides\":[]}".utf8))
         XCTAssertEqual(emptySides, RulerSettings())
@@ -207,7 +184,7 @@ final class LinjalCoreTests: XCTestCase {
         XCTAssertEqual(settings.measurements.count, 1)
         XCTAssertEqual(settings.measurements[0].startPoints, 51)
         XCTAssertEqual(settings.measurements[0].endPoints, 78)
-        XCTAssertEqual(settings.measurements[0].colorIndex, 0)
+        XCTAssertEqual(settings.measurements[0].colorIndex, RulerSettings.defaultColor)
         let delta = RulerConversion.value(settings.measurements[0].endPoints - settings.measurements[0].startPoints, .px, display)
         XCTAssertEqual("\(RulerMath.format(delta, step: RulerMath.precisionStep(for: .px))) \(RulerUnit.px.symbol)", "54 px")
         for (start, end) in [(51.0, 78.0), (2, 2), (-2, -1), (.nan, 3), (3, .infinity)] {
@@ -216,7 +193,7 @@ final class LinjalCoreTests: XCTestCase {
         settings = RulerReducer.apply(.addMeasurement(side: .left, startPoints: -5, endPoints: 3), to: settings)
         XCTAssertEqual(settings.measurements[1].startPoints, 0)
         XCTAssertEqual(settings.measurements[1].endPoints, 3)
-        XCTAssertEqual(settings.measurements[1].colorIndex, 1)
+        XCTAssertEqual(settings.measurements[1].colorIndex, RulerSettings.defaultColor)
     }
 
     func testMeasurementRemoveClearResetAndCodable() throws {
@@ -237,22 +214,22 @@ final class LinjalCoreTests: XCTestCase {
 
     func testClearActionsPreserveRemainingAnnotationsAndSettings() {
         var settings = RulerSettings(mode: .floating, sides: [.left], unit: .mm,
-                                     theme: .minimal, alwaysVisible: false, appearInCapture: true)
+                                     theme: .invisible, alwaysVisible: false, appearInCapture: true)
         for side in RulerSide.allCases {
-            settings = RulerReducer.apply(.addMarker(side: side, points: 30), to: settings)
+            settings = RulerReducer.apply(.addGuide(id: UUID(), axis: side == .top || side == .bottom ? .horizontal : .vertical, points: 30), to: settings)
             settings = RulerReducer.apply(.addMeasurement(side: side, startPoints: 10, endPoints: 20), to: settings)
         }
 
-        let cases: [(command: RulerCommand, markerSides: [RulerSide], measurementSides: [RulerSide])] = [
-            (.clearLines(sides: [.top, .bottom]), [.left, .right], [.left, .right]),
-            (.clearLines(sides: [.left, .right]), [.top, .bottom], [.top, .bottom]),
-            (.clearMeasurements, RulerSide.allCases, []),
+        let cases: [(command: RulerCommand, guideAxes: [GuideAxis], measurementSides: [RulerSide])] = [
+            (.clearLines(sides: [.top, .bottom]), [.vertical], [.left, .right]),
+            (.clearLines(sides: [.left, .right]), [.horizontal], [.top, .bottom]),
+            (.clearMeasurements, [.horizontal, .vertical], []),
             (.clearAllAnnotations, [], [])
         ]
 
-        for (command, markerSides, measurementSides) in cases {
+        for (command, guideAxes, measurementSides) in cases {
             var expected = settings
-            expected.markers = settings.markers.filter { markerSides.contains($0.side) }
+            expected.guides = settings.guides.filter { guideAxes.contains($0.axis) }
             expected.measurements = settings.measurements.filter { measurementSides.contains($0.side) }
 
             let result = RulerReducer.apply(command, to: settings)
@@ -271,5 +248,69 @@ final class LinjalCoreTests: XCTestCase {
         XCTAssertTrue(try JSONDecoder().decode(RulerSettings.self, from: data).appearInCapture)
         XCTAssertFalse(RulerReducer.apply(.reset, to: shown).appearInCapture)
         XCTAssertFalse(try JSONDecoder().decode(RulerSettings.self, from: Data("{\"appearInCapture\":\"invalid\"}".utf8)).appearInCapture)
+    }
+
+    func testGuideAddMoveRemove() {
+        let id = UUID()
+        var settings = RulerReducer.apply(.addGuide(id: id, axis: .horizontal, points: 300), to: RulerSettings())
+        XCTAssertEqual(settings.guides.first?.points, 300)
+        settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .vertical, points: .nan), to: settings)
+        XCTAssertEqual(settings.guides.count, 1)
+        settings = RulerReducer.apply(.moveGuide(id: id, points: 400), to: settings)
+        XCTAssertEqual(settings.guides.first?.points, 400)
+        settings = RulerReducer.apply(.moveGuide(id: id, points: -5), to: settings)
+        XCTAssertEqual(settings.guides.first?.points, 0)
+        settings = RulerReducer.apply(.removeGuide(id: id), to: settings)
+        XCTAssertTrue(settings.guides.isEmpty)
+    }
+
+    func testGuidesSurviveCodable() throws {
+        var settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .vertical, points: 120.5), to: RulerSettings())
+        settings = RulerReducer.apply(.activateDisplay("A"), to: settings)
+        settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .horizontal, points: 7), to: settings, display: "B")
+        settings = RulerReducer.apply(.toggleGuidesLocked, to: settings)
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: data), settings)
+    }
+
+    func testColorsAreChosenNotRotated() throws {
+        let first = UUID(), second = UUID()
+        var settings = RulerReducer.apply(.addGuide(id: first, axis: .vertical, points: 1), to: RulerSettings())
+        settings = RulerReducer.apply(.addGuide(id: second, axis: .vertical, points: 2), to: settings)
+        XCTAssertEqual(settings.guides.map(\.colorIndex), [RulerSettings.defaultColor, RulerSettings.defaultColor])
+        settings = RulerReducer.apply(.setCurrentColor(3), to: settings)
+        settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .vertical, points: 3), to: settings, display: "B")
+        XCTAssertEqual(settings.otherDisplays["B"]?.guides.first?.colorIndex, 3)
+        settings = RulerReducer.apply(.setGuideColor(id: first, color: 0), to: settings)
+        XCTAssertEqual(settings.guides.map(\.colorIndex), [0, RulerSettings.defaultColor])
+        settings = RulerReducer.apply(.addMeasurement(side: .top, startPoints: 1, endPoints: 5), to: settings)
+        settings = RulerReducer.apply(.setMeasurementColor(id: settings.measurements[0].id, color: 1), to: settings)
+        XCTAssertEqual(settings.measurements[0].colorIndex, 1)
+        XCTAssertEqual(RulerReducer.apply(.setCurrentColor(99), to: settings), settings)
+        XCTAssertEqual(RulerReducer.apply(.setGuideColor(id: first, color: -1), to: settings), settings)
+        XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: JSONEncoder().encode(settings)), settings)
+    }
+
+    func testClearLinesByAxisIncludesGuides() {
+        var settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .vertical, points: 1), to: RulerSettings())
+        settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .horizontal, points: 2), to: settings)
+        let cleared = RulerReducer.apply(.clearLines(sides: [.top, .bottom]), to: settings)
+        XCTAssertEqual(cleared.guides.map(\.axis), [.vertical])
+        XCTAssertTrue(RulerReducer.apply(.clearAllAnnotations, to: settings).guides.isEmpty)
+    }
+
+    func testEachDisplayKeepsItsOwnAnnotations() {
+        // What was placed before any display was known moves to the first one shown.
+        var settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .horizontal, points: 10), to: RulerSettings())
+        settings = RulerReducer.apply(.activateDisplay("A"), to: settings)
+        XCTAssertEqual(settings.guides.count, 1)
+        settings = RulerReducer.apply(.addGuide(id: UUID(), axis: .vertical, points: 50), to: settings, display: "B")
+        XCTAssertEqual(settings.guides.map(\.points), [10])
+        settings = RulerReducer.apply(.activateDisplay("B"), to: settings)
+        XCTAssertEqual(settings.guides.map(\.points), [50])
+        XCTAssertNil(settings.otherDisplays["B"])
+        settings = RulerReducer.apply(.activateDisplay("A"), to: settings)
+        XCTAssertEqual(settings.guides.count, 1)
+        XCTAssertEqual(settings.otherDisplays["B"]?.guides.map(\.points), [50])
     }
 }

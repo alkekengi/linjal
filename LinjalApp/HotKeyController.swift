@@ -9,17 +9,20 @@ final class HotKeyController {
     private var eventHandler: EventHandlerRef?
 
     init(toggleVisibility: @escaping @MainActor () -> Void, attachSide: @escaping @MainActor () -> Void,
-         deleteMarker: @escaping @MainActor () -> Void, addHorizontalRule: @escaping @MainActor () -> Void,
-         addVerticalRule: @escaping @MainActor () -> Void,
-         nextMarker: @escaping @MainActor () -> Void,
+         deleteGuide: @escaping @MainActor () -> Void, addHorizontalGuide: @escaping @MainActor () -> Void,
+         addVerticalGuide: @escaping @MainActor () -> Void,
+         nextGuide: @escaping @MainActor () -> Void,
          moveLeft: @escaping @MainActor () -> Void,
          moveRight: @escaping @MainActor () -> Void,
          moveUp: @escaping @MainActor () -> Void,
          moveDown: @escaping @MainActor () -> Void,
-         clearSelection: @escaping @MainActor () -> Void) {
+         clearSelection: @escaping @MainActor () -> Void,
+         toggleGuidesLocked: @escaping @MainActor () -> Void,
+         toggleGuidesHidden: @escaping @MainActor () -> Void) {
         actions = [
-            1: toggleVisibility, 2: attachSide, 3: deleteMarker, 4: addHorizontalRule, 5: addVerticalRule,
-            6: nextMarker, 7: moveLeft, 8: moveRight, 9: moveUp, 10: moveDown, 11: clearSelection
+            1: toggleVisibility, 2: attachSide, 3: deleteGuide, 4: addHorizontalGuide, 5: addVerticalGuide,
+            6: nextGuide, 7: moveLeft, 8: moveRight, 9: moveUp, 10: moveDown, 11: clearSelection,
+            12: toggleGuidesLocked, 13: toggleGuidesHidden
         ]
     }
 
@@ -59,7 +62,7 @@ final class HotKeyController {
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
             var identifier = EventHotKeyID()
             let result = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &identifier)
-            guard result == noErr, identifier.signature == 0x52554C52 else {
+            guard result == noErr, identifier.signature == 0x4C4E4A4C else {
                 return OSStatus(eventNotHandledErr)
             }
             let controller = Unmanaged<HotKeyController>.fromOpaque(context).takeUnretainedValue()
@@ -76,18 +79,20 @@ final class HotKeyController {
         register(keyCode: UInt32(kVK_ANSI_A), id: 2, modifiers: UInt32(optionKey | shiftKey))
         register(keyCode: UInt32(kVK_ANSI_H), id: 4, modifiers: UInt32(optionKey | shiftKey))
         register(keyCode: UInt32(kVK_ANSI_V), id: 5, modifiers: UInt32(optionKey | shiftKey))
+        register(keyCode: UInt32(kVK_ANSI_L), id: 12, modifiers: UInt32(optionKey | shiftKey))
+        register(keyCode: UInt32(kVK_ANSI_G), id: 13, modifiers: UInt32(optionKey | shiftKey))
     }
 
     @discardableResult
     private func register(keyCode: UInt32, id: UInt32, modifiers: UInt32) -> EventHotKeyRef? {
-        let identifier = EventHotKeyID(signature: 0x52554C52, id: id)
+        let identifier = EventHotKeyID(signature: 0x4C4E4A4C, id: id)
         var hotKey: EventHotKeyRef?
         let registration = RegisterEventHotKey(keyCode, modifiers, identifier, GetApplicationEventTarget(), 0, &hotKey)
         if registration != noErr {
             NSLog("Could not register hotkey %u: %d", id, registration)
             return nil
         }
-        if id <= 5, let hotKey { hotKeys.append(hotKey) }
+        if id <= 5 || id >= 12, let hotKey { hotKeys.append(hotKey) }
         return hotKey
     }
 }
