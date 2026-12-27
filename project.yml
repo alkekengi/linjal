@@ -1,32 +1,32 @@
-name: RulerOverlay
+name: Linjal
 options:
   deploymentTarget:
     macOS: "13.0"
 packages:
-  RulerCore:
-    path: RulerCore
+  LinjalCore:
+    path: LinjalCore
 targets:
-  RulerOverlay:
+  Linjal:
     type: application
     platform: macOS
-    sources: [RulerApp]
+    sources: [LinjalApp, Translations]
     dependencies:
-      - package: RulerCore
-        product: RulerCore
+      - package: LinjalCore
+        product: LinjalCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.stefanofagioli.RulerOverlay
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.alkekengi.linjal
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
     info:
-      path: RulerApp/Info.plist
+      path: LinjalApp/Info.plist
       properties:
         LSUIElement: true
 schemes:
-  RulerOverlay:
+  Linjal:
     build:
       targets:
-        RulerOverlay: all
+        Linjal: all
     run:
       config: Debug

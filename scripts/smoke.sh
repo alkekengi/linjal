@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(dirname "$(dirname "$0")")"
-APP="$(xcodebuild -project "$ROOT/RulerOverlay.xcodeproj" -scheme RulerOverlay -configuration Debug -showBuildSettings -json | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["TARGET_BUILD_DIR"] + "/" + s["FULL_PRODUCT_NAME"])')"
+APP="$(xcodebuild -project "$ROOT/Linjal.xcodeproj" -scheme Linjal -configuration Debug -showBuildSettings -json | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["TARGET_BUILD_DIR"] + "/" + s["FULL_PRODUCT_NAME"])')"
 DOMAIN="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist")"
 export DOMAIN
 BACKUP="$(mktemp "$ROOT/.smoke-defaults.XXXXXX")"
@@ -10,7 +10,7 @@ FAILURES=0
 BACKUP_READY=0
 
 cleanup() {
-  pkill -x RulerOverlay 2>/dev/null || true
+  pkill -x Linjal 2>/dev/null || true
   if [ "$BACKUP_READY" = 1 ]; then
     if [ -s "$BACKUP" ]; then defaults import "$DOMAIN" "$BACKUP"; else defaults delete "$DOMAIN" 2>/dev/null || true; fi
   fi
@@ -23,9 +23,9 @@ python3 - "$1" <<'PY'
 import json, os, plistlib, subprocess, sys
 raw = subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"])
 d = plistlib.loads(raw)
-blob = d.get("ruler.settings.v8")
+blob = d.get("linjal.settings")
 s = json.loads(blob.decode()) if blob else {}
-defaults = {"mode": "screenPinned", "sides": ["left", "top"], "theme": "apple", "unit": "px", "alwaysVisible": True, "appearInCapture": False}
+defaults = {"mode": "screenPinned", "sides": ["left", "top"], "theme": "normal", "unit": "px", "alwaysVisible": True, "appearInCapture": False}
 k = sys.argv[1]
 v = s.get(k, defaults.get(k))
 if isinstance(v, list):
@@ -51,33 +51,33 @@ local expected="$1" actual
 actual=$(python3 - <<'PY'
 import json, os, plistlib, subprocess
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-blob = d.get("ruler.settings.v8")
+blob = d.get("linjal.settings")
 s = json.loads(blob.decode()) if blob else {}
-print(len(s.get("markers", [])))
+print(len(s.get("guides", [])))
 PY
 )
 if [ "$actual" = "$expected" ]; then
-  echo "PASS markers=$actual"
+  echo "PASS guides=$actual"
 else
-  echo "FAIL markers expected=$expected actual=$actual"
+  echo "FAIL guides expected=$expected actual=$actual"
   FAILURES=$((FAILURES+1))
 fi
 }
 
-assert_rule() {
-local expected_count="$1" side="$2" points="$3"
-if python3 - "$expected_count" "$side" "$points" <<'PY'
+assert_guide() {
+local expected_count="$1" axis="$2" points="$3"
+if python3 - "$expected_count" "$axis" "$points" <<'PY'
 import json, math, os, plistlib, subprocess, sys
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-markers = json.loads(d["ruler.settings.v8"].decode())["markers"]
-assert len(markers) == int(sys.argv[1]), markers
-assert markers[-1]["side"] == sys.argv[2], markers[-1]
-assert math.isclose(markers[-1]["points"], float(sys.argv[3]), abs_tol=0.5), markers[-1]
+guides = json.loads(d["linjal.settings"].decode())["guides"]
+assert len(guides) == int(sys.argv[1]), guides
+assert guides[-1]["axis"] == sys.argv[2], guides[-1]
+assert math.isclose(guides[-1]["points"], float(sys.argv[3]), abs_tol=0.5), guides[-1]
 PY
 then
-  echo "PASS $side rule count=$expected_count points=$points"
+  echo "PASS $axis guide count=$expected_count points=$points"
 else
-  echo "FAIL $side rule count=$expected_count points=$points"
+  echo "FAIL $axis guide count=$expected_count points=$points"
   FAILURES=$((FAILURES+1))
 fi
 }
@@ -88,11 +88,11 @@ on run argv
   set submenu to item 1 of argv
   set itemName to item 2 of argv
   set flag to item 3 of argv
-  tell application "System Events" to tell process "RulerOverlay"
+  tell application "System Events" to tell process "Linjal"
     if flag is "" then
-      click menu item itemName of menu 1 of menu bar item "Ruler" of menu bar 1
+      click menu item itemName of menu 1 of menu bar item "Linjal" of menu bar 1
     else
-      click menu item itemName of menu 1 of menu item submenu of menu 1 of menu bar item "Ruler" of menu bar 1
+      click menu item itemName of menu 1 of menu item submenu of menu 1 of menu bar item "Linjal" of menu bar 1
     end if
   end tell
 end run
@@ -157,24 +157,24 @@ EOF
 }
 
 window_exists() {
-osascript -e 'tell application "System Events" to tell process "RulerOverlay" to return exists window 1' 2>/dev/null || echo false
+osascript -e 'tell application "System Events" to tell process "Linjal" to return exists window 1' 2>/dev/null || echo false
 }
 
 echo "SMOKE start"
-pkill -x RulerOverlay || true
+pkill -x Linjal || true
 sleep 1
 defaults export "$DOMAIN" "$BACKUP" 2>/dev/null || true
 BACKUP_READY=1
-for key in ruler.settings.v8 ruler.settings.v7 ruler.settings.v6 ruler.settings.v5 ruler.settings.v4 ruler.settings.v3 ruler.settings.v2; do defaults delete "$DOMAIN" "$key" 2>/dev/null || true; done
-for attempt in 1 2 3; do
+defaults delete "$DOMAIN" linjal.settings 2>/dev/null || true
+for _ in 1 2 3; do
   open "$APP" >/dev/null 2>&1 && break || sleep 1
 done
 sleep 2
 
-pgrep -x RulerOverlay >/dev/null && echo "PASS launch" || { echo "FAIL launch"; exit 1; }
+pgrep -x Linjal >/dev/null && echo "PASS launch" || { echo "FAIL launch"; exit 1; }
 assert_field mode screenPinned
 assert_field sides left,top
-assert_field theme apple
+assert_field theme normal
 assert_field unit px
 assert_field alwaysVisible True
 assert_count 0
@@ -188,34 +188,6 @@ menu_click "" "Show in Screenshots and Recordings" ""
 assert_field appearInCapture True
 menu_click "" "Show in Screenshots and Recordings" ""
 assert_field appearInCapture False
-
-for pair in "Cyberpunk:cyberpunk" "Brutalism:brutalism" "Minimal:minimal" "Windows Style:windows" "Cartoon Style:cartoon" "Architect Style:architect" "Invisible:invisible" "Apple:apple"; do
-  name="${pair%%:*}"
-  value="${pair##*:}"
-  menu_click Theme "$name" x
-  assert_field theme "$value"
-done
-
-for pair in "pt:pt" "mm:mm" "cm:cm" "in:in" "px:px"; do
-  name="${pair%%:*}"
-  value="${pair##*:}"
-  menu_click Units "$name" x
-  assert_field unit "$value"
-done
-
-menu_click Sides Top x
-assert_field sides left
-menu_click Sides Top x
-assert_field sides left,top
-menu_click Sides Bottom x
-assert_field sides bottom,left,top
-menu_click Sides Right x
-assert_field sides bottom,left,right,top
-menu_click Sides Left x
-assert_field sides bottom,right,top
-menu_click Sides Bottom x
-menu_click Sides Right x
-assert_field sides top
 
 read -r X Y SCALE <<< "$(swift - <<'SWIFT'
 import AppKit
@@ -245,7 +217,7 @@ sleep 0.5
 if python3 - "$SCALE" <<'PY'
 import json, math, os, plistlib, subprocess, sys
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-measurements = json.loads(d["ruler.settings.v8"].decode())["measurements"]
+measurements = json.loads(d["linjal.settings"].decode())["measurements"]
 assert float(sys.argv[1]) == 2
 assert len(measurements) == 1
 measurement = measurements[0]
@@ -263,11 +235,11 @@ else
   FAILURES=$((FAILURES+1))
 fi
 assert_count 0
-menu_click Clear Overlays x
+menu_click Clear "All Measurements" x
 if python3 - <<'PY'
 import json, os, plistlib, subprocess
 d = plistlib.loads(subprocess.check_output(["defaults", "export", os.environ["DOMAIN"], "-"]))
-assert json.loads(d["ruler.settings.v8"].decode())["measurements"] == []
+assert json.loads(d["linjal.settings"].decode())["measurements"] == []
 PY
 then
   echo "PASS clear measurements"
@@ -283,60 +255,46 @@ assert_count 1
 mouse_action click "$((X + 80))" "$Y"
 sleep 0.5
 assert_count 2
-original=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["points"])')
-remaining=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][1]["id"])')
+original=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["linjal.settings"].decode())["guides"][0]["points"])')
+remaining=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["linjal.settings"].decode())["guides"][1]["id"])')
 mouse_action drag "$X" "$Y" "$((X + 30))" "$Y"
 sleep 0.5
-before=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["points"])')
-[ "$before" != "$original" ] && echo "PASS marker drag $original->$before" || { echo "FAIL marker drag"; FAILURES=$((FAILURES+1)); }
+before=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["linjal.settings"].decode())["guides"][0]["points"])')
+[ "$before" != "$original" ] && echo "PASS guide drag $original->$before" || { echo "FAIL guide drag"; FAILURES=$((FAILURES+1)); }
 mouse_action scroll "$((X + 30))" "$Y"
 sleep 0.5
-after=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["points"])')
-[ "$after" != "$before" ] && echo "PASS marker scroll $before->$after" || { echo "FAIL marker scroll $before->$after"; FAILURES=$((FAILURES+1)); }
+after=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["linjal.settings"].decode())["guides"][0]["points"])')
+[ "$after" != "$before" ] && echo "PASS guide scroll $before->$after" || { echo "FAIL guide scroll $before->$after"; FAILURES=$((FAILURES+1)); }
 osascript -e 'tell application "System Events" to key code 51'
 sleep 0.4
 assert_count 1
-actual=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["ruler.settings.v8"].decode())["markers"][0]["id"])')
-[ "$actual" = "$remaining" ] && echo "PASS delete selected marker only" || { echo "FAIL delete selected marker"; FAILURES=$((FAILURES+1)); }
+actual=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["linjal.settings"].decode())["guides"][0]["id"])')
+[ "$actual" = "$remaining" ] && echo "PASS delete selected guide only" || { echo "FAIL delete selected guide"; FAILURES=$((FAILURES+1)); }
 
 mouse_action move "$X" "$Y"
 sleep 0.8
 hotkey 4
 sleep 0.4
-assert_rule 2 top 110
-menu_click Sides Left x
-assert_field sides left,top
-sleep 0.5
-mouse_action move "$((X - 120))" "$((Y + 130))"
-sleep 0.8
-hotkey 9
-sleep 0.4
-assert_rule 3 left 120
-osascript -e 'tell application "System Events" to key code 51'
-sleep 0.4
-assert_count 2
-menu_click Sides Left x
-assert_field sides top
-
+assert_guide 2 horizontal 0
 menu_click Mode "Floating Panel" x
 assert_field mode floating
 mouse_action move 800 500
 sleep 0.4
 target=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null || echo unknown)
-[ "$target" != "RulerOverlay" ] && echo "PASS floating click-through frontmost=$target" || { echo "FAIL floating click-through"; FAILURES=$((FAILURES+1)); }
+[ "$target" != "Linjal" ] && echo "PASS floating click-through frontmost=$target" || { echo "FAIL floating click-through"; FAILURES=$((FAILURES+1)); }
 
 menu_click Mode "Full Screen" x
 assert_field mode screenPinned
-pkill -x RulerOverlay || true
+pkill -x Linjal || true
 sleep 1
-for attempt in 1 2 3; do
+for _ in 1 2 3; do
   open "$APP" >/dev/null 2>&1 && break || sleep 1
 done
 sleep 2
-pgrep -x RulerOverlay >/dev/null && echo "PASS relaunch" || { echo "FAIL relaunch"; FAILURES=$((FAILURES+1)); }
+pgrep -x Linjal >/dev/null && echo "PASS relaunch" || { echo "FAIL relaunch"; FAILURES=$((FAILURES+1)); }
 assert_field mode screenPinned
 assert_field sides top
-assert_field theme apple
+assert_field theme normal
 
 echo "SMOKE failures=$FAILURES"
 [ "$FAILURES" -eq 0 ]

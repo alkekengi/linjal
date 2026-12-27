@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-text="title">Linjal for Mac: rulers and guides on top of any app</title>
+<meta name="description" content="Pull guides out of the edge of your screen and leave them over any Mac app, on every display. Free and open source.">
+<meta name="theme-color" content="#FFD13B">
+<meta property="og:title" content="Linjal for Mac: rulers and guides on top of any app">
+<meta property="og:description" content="Pull guides out of the edge of your screen and leave them over any Mac app, on every display. Free and open source.">
+<meta property="og:image" content="https://linjal.alkekengi.workers.dev/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://linjal.alkekengi.workers.dev/">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preload" href="font/zalando-sans-expanded.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="language.js"></script>
+<script type="module" src="measure.js"></script>
+</head>
+<body>
+<div class="ruler top" aria-hidden="true"></div>
+<div class="ruler left" aria-hidden="true"></div>
+<div class="corner" aria-hidden="true">px</div>
+
+<header>
+  <a class="brand" href="#"><img src="icon.svg" alt="" width="34" height="34">Linjal</a>
+  <nav><a href="#shortcuts" data-text="nav_shortcuts">Shortcuts</a><a href="#install" data-text="nav_install">Install</a><a href="https://github.com/alkekengi/linjal">GitHub</a></nav>
+</header>
+
+<main>
+  <section class="hero">
+    <h1 data-text="h1">Pull a line across your screen</h1>
+    <div class="intro">
+      <p data-text="lead">Linjal puts rulers on the edges of your Mac. Drag a guide out of them, and check that things line up in any app.</p>
+      <p class="actions"><a class="button" href="https://github.com/alkekengi/linjal/releases/latest/download/Linjal.dmg" data-text="download">Download for Mac</a><a href="#install" data-text="homebrew">or use Homebrew</a></p>
+    </div>
+    <p id="try" hidden data-text="try">Try it: drag a line out of the rulers.</p>
+  </section>
+
+  <section class="facts">
+    <div><h2 data-text="above_h">It sits above every app</h2><p data-text="above_p">Browser, photos, code, slides: guides float over all of them. Your clicks go through to the app below.</p></div>
+    <div><h2 data-text="displays_h">Every display keeps its own</h2><p data-text="displays_p">Each screen has its own rulers and remembers its own guides. Unplug it, and they are back when you plug it in again.</p></div>
+    <div><h2 data-text="real_h">Centimeters and inches you can trust</h2><p data-text="real_p">Linjal knows how big your screen really is. Hold a bank card against it: 8.56 cm, or 3.37 inches, on a laptop and on a large display.</p></div>
+  </section>
+
+  <section class="clean" id="clean">
+    <h2 data-text="clean_h">Out of your screenshots</h2>
+    <div class="side"><p data-text="clean_p">Rulers and guides do not appear in screenshots or recordings, unless you want them to. One shortcut hides them from you too.</p><button class="button" id="shot" data-done="No rulers, no lines." data-done-text="shot_done" hidden data-text="shot">Take a screenshot</button></div>
+  </section>
+</main>
+
+<section class="keys" id="shortcuts">
+  <h2 data-text="keys_h">Hands on the keyboard</h2>
+  <ul>
+    <li><span dir="ltr"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>H</kbd></span><span data-text="key_h">Horizontal guide at the pointer</span></li>
+    <li><span dir="ltr"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>V</kbd></span><span data-text="key_v">Vertical guide at the pointer</span></li>
+    <li><span dir="ltr"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>L</kbd></span><span data-text="key_l">Lock the guides</span></li>
+    <li><span dir="ltr"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>G</kbd></span><span data-text="key_g">Hide the guides</span></li>
+    <li><span dir="ltr"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd></span><span data-text="key_t">Hide everything</span></li>
+    <li><span dir="ltr"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>A</kbd></span><span data-text="key_a">Keep only the ruler at the pointer</span></li>
+  </ul>
+</section>
+
+<section class="install" id="install">
+  <h2 data-text="install_h">Install Linjal</h2>
+  <div class="command" dir="ltr"><code id="command">brew install --cask alkekengi/tap/linjal</code><button id="copy" data-done="Copied" data-done-text="copied" data-text="copy">Copy</button></div>
+  <div class="ways">
+    <p data-text="by_hand">No Homebrew? <a href="https://github.com/alkekengi/linjal/releases/latest/download/Linjal.zip">Download the zip</a>, open it and move Linjal to Applications.</p>
+    <p data-text="first_time">Linjal is not notarized by Apple, so macOS blocks it the first time. Open it, then choose Open Anyway in System Settings, under Privacy &amp; Security.</p>
+    <p data-text="needs">You need macOS 13 or later and a Mac with Apple silicon.</p>
+  </div>
+  <footer>
+    <details id="languages">
+      <summary>English</summary>
+      <nav aria-label="Languages" data-label="languages">
+        <a href="?lang=en" lang="en">English</a>
+        <a href="?lang=it" lang="it">Italiano</a>
+        <a href="?lang=fr" lang="fr">Français</a>
+        <a href="?lang=rm" lang="rm">Rumantsch</a>
+        <a href="?lang=de" lang="de">Deutsch</a>
+        <a href="?lang=nb" lang="nb">Norsk</a>
+        <a href="?lang=sv" lang="sv">Svenska</a>
+        <a href="?lang=pl" lang="pl">Polski</a>
+        <a href="?lang=ru" lang="ru">Русский</a>
+        <a href="?lang=el" lang="el">Ελληνικά</a>
+        <a href="?lang=tr" lang="tr">Türkçe</a>
+        <a href="?lang=sw" lang="sw">Kiswahili</a>
+        <a href="?lang=he" lang="he">עברית</a>
+      </nav>
+    </details>
+    <p data-text="license">Free and open source, under the <a href="https://github.com/alkekengi/linjal/blob/main/LICENSE">Apache 2.0 license</a>.</p>
+  </footer>
+</section>
+
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<!-- The animation in the README: demo.js moves it, record.swift saves it. Open this page to watch it play.
+     Linjal shows where things are and never moves them: here the pointer does. -->
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<div id="camera">
+  <svg id="screens" viewBox="0 0 800 500">
+    <text class="wide" x="70" y="48" font-size="17">Design</text><text class="wide" x="430" y="48" font-size="17">Build</text>
+    <!-- One screen of an app that sells buns. demo.js copies it for "Build", and puts the mistakes in the copy. -->
+    <g id="design" transform="translate(70 62)">
+      <rect class="body" width="300" height="620" rx="44"/><rect class="glass" x="8" y="8" width="284" height="604" rx="36"/>
+      <text class="strong" x="34" y="33" font-size="13">9:41</text><rect x="112" y="17" width="76" height="21" rx="10.5"/>
+      <path class="battery" d="M243 22h19a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-19a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3z"/><rect x="242" y="24" width="17" height="7" rx="1.5"/>
+      <path class="stroke" d="M35 57l-6 6 6 6"/><text class="strong" x="150" y="68" font-size="14" text-anchor="middle">Today</text>
+      <path class="stroke" d="M264 70c-9-6-9-9-9-10a4.6 4.6 0 0 1 9-1.5 4.6 4.6 0 0 1 9 1.500c0 1 0 4-9 10z"/>
+      <rect class="photo" x="28" y="86" width="244" height="152" rx="18"/>
+      <g transform="translate(150 162)"><circle class="plate" r="66"/><circle class="bun" r="54"/><path id="swirl"/><g id="sugar"></g></g>
+      <g class="title"><text class="wide" x="26.5" y="278" font-size="25">Cinnamon bun</text></g>
+      <text x="28" y="300" font-size="13.5">Baked this morning, still warm.</text>
+      <g class="sizes"><rect class="chosen" x="28" y="316" width="74" height="34" rx="17"/><rect x="113" y="316" width="74" height="34" rx="17"/><rect x="198" y="316" width="74" height="34" rx="17"/>
+        <text x="65" y="337.5">One</text><text x="150" y="337.5">Three</text><text x="235" y="337.5">Six</text></g>
+      <g class="buy"><rect x="28" y="368" width="244" height="46" rx="14"/><text x="150" y="396" font-size="15.5">Add to basket</text></g>
+    </g>
+  </svg>
+  <div id="linjal">
+    <div id="guides"></div>
+    <div class="band" id="top"></div><div class="band" id="left"></div><div id="unit">px</div>
+    <div id="labels"></div>
+  </div>
+  <div id="readout"></div>
+  <svg id="pointer" viewBox="0 0 17 24"><path d="M1 1v17.2l4.1-3.9 2.7 6.4 3.1-1.3-2.7-6.3h5.6z" fill="#000" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>
+</div>
+<div id="keys"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>T</kbd></div>
+<script src="demo.js"></script>
