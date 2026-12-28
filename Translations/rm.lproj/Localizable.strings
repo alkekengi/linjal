@@ -83,4 +83,6 @@
 "Always visible" = "Adina visiblas";
 "Show in screenshots and recordings" = "Mussar sin maletgs dal visur ed en registraziuns";
 "Color for new guides" = "Colur per novas lingias auxiliaras";
+"Snap guides to the ruler" = "Fixar las lingias auxiliaras vi da la lingera";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Las lingias auxiliaras sa ferman tar mintga px, pt u mm entir, mintga 0,1 cm u 0,01 in.";
 "Lock guides" = "Bloccar las lingias auxiliaras";

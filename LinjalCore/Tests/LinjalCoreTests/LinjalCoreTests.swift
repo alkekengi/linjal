@@ -179,6 +179,35 @@ final class LinjalCoreTests: XCTestCase {
         XCTAssertEqual(RulerMath.format(756, step: RulerMath.precisionStep(for: .px)), "756")
     }
 
+    func testGuideTextShowsWhereTheGuideIs() {
+        XCTAssertEqual(RulerMath.guideText(14.28, unit: .cm), "14.28")
+        XCTAssertEqual(RulerMath.guideText(15.34, unit: .cm), "15.34")
+        XCTAssertEqual(RulerMath.guideText(14, unit: .cm), "14")
+        XCTAssertEqual(RulerMath.guideText(1.25, unit: .inch), "1.25")
+        XCTAssertEqual(RulerMath.guideText(142.8, unit: .mm), "142.8")
+        XCTAssertEqual(RulerMath.guideText(10.5, unit: .pt), "10.5")
+    }
+
+    func testGuidesSnapToTheUnit() throws {
+        let display = DisplayContext(pixelsPerPoint: 1, pointsPerMillimeter: 3.6)
+        func snap(_ value: Double, _ unit: RulerUnit, maximum: Double = 1000) -> Double {
+            RulerConversion.value(RulerMath.snapped(RulerConversion.points(value, unit, display), unit: unit,
+                                                    context: display, maximum: maximum), unit, display)
+        }
+        XCTAssertEqual(snap(14.28, .cm), 14.3, accuracy: 1e-9)
+        XCTAssertEqual(snap(15.34, .cm), 15.3, accuracy: 1e-9)
+        XCTAssertEqual(snap(142.8, .mm), 143, accuracy: 1e-9)
+        XCTAssertEqual(snap(-1, .cm), 0)
+        // Never past the end, even when the nearest step is.
+        XCTAssertEqual(snap(2.79, .cm, maximum: 100), 2.7, accuracy: 1e-9)
+
+        XCTAssertFalse(RulerSettings().guidesSnap)
+        let snapping = RulerReducer.apply(.toggleGuidesSnap, to: RulerSettings())
+        XCTAssertTrue(snapping.guidesSnap)
+        XCTAssertEqual(try JSONDecoder().decode(RulerSettings.self, from: JSONEncoder().encode(snapping)), snapping)
+        XCTAssertFalse(try JSONDecoder().decode(RulerSettings.self, from: Data("{}".utf8)).guidesSnap)
+    }
+
     func testMeasurementAddNormalizeAndRejectInvalid() {
         var settings = RulerReducer.apply(.addMeasurement(side: .top, startPoints: 78, endPoints: 51), to: RulerSettings())
         XCTAssertEqual(settings.measurements.count, 1)

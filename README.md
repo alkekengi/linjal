@@ -90,6 +90,7 @@ On macOS 26 or later there are buttons for **Control Center** too: choose *Edit 
 | Create a line across a ruler | Click the ruler at that number |
 | Move a line | Drag it |
 | Move it by one unit | Click it, keep the pointer on it and press an arrow key |
+| Stop lines at round numbers | Turn on *Snap guides to the ruler* in *Settings…* |
 | Change its color | Right-click it. *Settings…* has the color for new guides |
 | Remove it | Drop a horizontal line on the top or bottom ruler, a vertical one on a side ruler. Or click it and press Delete |
 | Change or remove a measurement | Right-click its number, or its stretch of ruler |

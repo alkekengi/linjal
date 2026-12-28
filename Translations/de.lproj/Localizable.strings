@@ -83,4 +83,6 @@
 "Always visible" = "Immer sichtbar";
 "Show in screenshots and recordings" = "In Screenshots und Aufnahmen anzeigen";
 "Color for new guides" = "Farbe für neue Hilfslinien";
+"Snap guides to the ruler" = "Hilfslinien am Lineal einrasten";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Hilfslinien rasten bei jedem ganzen px, pt oder mm, alle 0,1 cm oder 0,01 in ein.";
 "Lock guides" = "Hilfslinien sperren";

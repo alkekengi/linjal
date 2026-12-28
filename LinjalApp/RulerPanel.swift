@@ -114,6 +114,8 @@ final class RulerPanel: NSPanel {
 
     func maximumGuidePosition(axis: GuideAxis) -> Double { canvas.maximumGuidePosition(axis: axis) }
 
+    func allowedGuidePosition(_ points: Double, axis: GuideAxis) -> Double { canvas.allowedGuidePosition(points, axis: axis) }
+
     func guidePosition(atScreen point: NSPoint, axis: GuideAxis) -> Double {
         canvas.guidePosition(at: canvas.convert(convertPoint(fromScreen: point), from: nil), axis: axis)
     }

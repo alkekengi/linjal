@@ -83,4 +83,6 @@
 "Always visible" = "Sempre visibili";
 "Show in screenshots and recordings" = "Mostra in screenshot e registrazioni";
 "Color for new guides" = "Colore delle nuove guide";
+"Snap guides to the ruler" = "Aggancia le guide al righello";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Le guide si fermano a ogni px, pt o mm intero, ogni 0,1 cm o 0,01 in.";
 "Lock guides" = "Blocca guide";

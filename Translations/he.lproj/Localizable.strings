@@ -83,4 +83,6 @@
 "Always visible" = "הצגה קבועה";
 "Show in screenshots and recordings" = "הצגה בצילומי מסך ובהקלטות";
 "Color for new guides" = "צבע לקווי עזר חדשים";
+"Snap guides to the ruler" = "הצמדת קווי העזר לסרגל";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "קווי העזר נעצרים בכל px,‏ pt או mm שלם, בכל 0.1 cm או 0.01 in.";
 "Lock guides" = "נעילת קווי העזר";

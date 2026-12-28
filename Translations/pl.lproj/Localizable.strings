@@ -83,4 +83,6 @@
 "Always visible" = "Zawsze widoczne";
 "Show in screenshots and recordings" = "Pokazuj na zrzutach ekranu i nagraniach";
 "Color for new guides" = "Kolor nowych linii pomocniczych";
+"Snap guides to the ruler" = "Przyciągaj linie pomocnicze do linijki";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Linie pomocnicze zatrzymują się co 1 px, pt lub mm, co 0,1 cm lub 0,01 in.";
 "Lock guides" = "Zablokuj linie pomocnicze";

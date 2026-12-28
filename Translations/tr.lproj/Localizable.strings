@@ -83,4 +83,6 @@
 "Always visible" = "Her Zaman Görünür";
 "Show in screenshots and recordings" = "Ekran Resimlerinde ve Kayıtlarda Göster";
 "Color for new guides" = "Yeni Kılavuzların Rengi";
+"Snap guides to the ruler" = "Kılavuzları cetvele yapıştır";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Kılavuzlar her tam px, pt veya mm’de, her 0,1 cm veya 0,01 in’de durur.";
 "Lock guides" = "Kılavuzları Kilitle";

@@ -83,4 +83,6 @@
 "Always visible" = "Always visible";
 "Show in screenshots and recordings" = "Show in screenshots and recordings";
 "Color for new guides" = "Color for new guides";
+"Snap guides to the ruler" = "Snap guides to the ruler";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in.";
 "Lock guides" = "Lock guides";
