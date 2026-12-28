@@ -265,6 +265,8 @@ mouse_action scroll "$((X + 30))" "$Y"
 sleep 0.5
 after=$(python3 -c 'import json,os,plistlib,subprocess; d=plistlib.loads(subprocess.check_output(["defaults","export",os.environ["DOMAIN"],"-"])); print(json.loads(d["linjal.settings"].decode())["guides"][0]["points"])')
 [ "$after" != "$before" ] && echo "PASS guide scroll $before->$after" || { echo "FAIL guide scroll $before->$after"; FAILURES=$((FAILURES+1)); }
+mouse_action click "$((X + 30))" "$Y"
+sleep 0.5
 osascript -e 'tell application "System Events" to key code 51'
 sleep 0.4
 assert_count 1

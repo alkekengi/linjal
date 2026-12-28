@@ -329,9 +329,7 @@ final class RulerCanvasView: NSView {
 
     private func addGuide(crossing side: RulerSide, at point: NSPoint) {
         let axis = crossingAxis(side)
-        let id = UUID()
-        onAddGuide?(id, axis, guidePosition(at: point, axis: axis))
-        onSelectGuide?(id)
+        onAddGuide?(UUID(), axis, guidePosition(at: point, axis: axis))
     }
 
     private func updateGuideDrag(at point: NSPoint) {
@@ -362,9 +360,10 @@ final class RulerCanvasView: NSView {
             if !drag.isNew { onRemoveGuide?(guide.id) }
         } else if drag.isNew {
             onAddGuide?(guide.id, guide.axis, guide.points)
-            onSelectGuide?(guide.id)
         } else {
             onMoveGuide?(guide.id, guide.points)
+            // A guide that was just placed looks like the others: only a click keeps it selected.
+            onSelectGuide?(nil)
         }
     }
 
@@ -372,11 +371,19 @@ final class RulerCanvasView: NSView {
         max(0, (axis == .horizontal ? bounds.height : bounds.width) - band - 1)
     }
 
-    /// Position on the ruler's scale, rounded to a whole device pixel.
+    /// Keeps a guide on the display, and on the steps of the unit when guides snap.
+    func allowedGuidePosition(_ points: Double, axis: GuideAxis) -> Double {
+        let maximum = maximumGuidePosition(axis: axis)
+        return settings.guidesSnap
+            ? RulerMath.snapped(points, unit: settings.unit, context: display, maximum: maximum)
+            : min(max(points, 0), maximum)
+    }
+
+    /// Position on the ruler's scale, rounded to a whole device pixel or to a step of the unit.
     func guidePosition(at point: NSPoint, axis: GuideAxis, grabOffset: CGFloat = 0) -> Double {
         let scale = display.pixelsPerPoint
         let position = (axis == .horizontal ? point.y : point.x) - band - grabOffset
-        return min(max((position * scale).rounded() / scale, 0), maximumGuidePosition(axis: axis))
+        return allowedGuidePosition(settings.guidesSnap ? position : (position * scale).rounded() / scale, axis: axis)
     }
 
     private func inwardDepth(at point: NSPoint, from side: RulerSide) -> CGFloat {
@@ -400,7 +407,7 @@ final class RulerCanvasView: NSView {
         guard event.scrollingDeltaY != 0, side(at: point) != nil, let guide = guide(at: point) else { return }
         let step = RulerMath.precisionStep(for: settings.unit) * settings.unit.pointsPerUnit(display)
         let points = guide.points + (event.scrollingDeltaY > 0 ? step : -step)
-        onMoveGuide?(guide.id, min(max(points, 0), maximumGuidePosition(axis: guide.axis)))
+        onMoveGuide?(guide.id, allowedGuidePosition(points, axis: guide.axis))
     }
 
     // MARK: Redrawing
@@ -579,9 +586,7 @@ final class RulerCanvasView: NSView {
     }
 
     private func guideText(_ guide: RulerGuide) -> String {
-        let value = RulerConversion.value(guide.points, settings.unit, display)
-        let whole = abs(value - value.rounded()) < 0.0005
-        return RulerMath.format(value, step: whole ? 1 : min(RulerMath.precisionStep(for: settings.unit), 0.1))
+        RulerMath.guideText(RulerConversion.value(guide.points, settings.unit, display), unit: settings.unit)
     }
 
     private func drawGuideLine(_ guide: RulerGuide, context: CGContext, scale: CGFloat, style: RulerThemeStyle) {

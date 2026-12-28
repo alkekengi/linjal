@@ -83,4 +83,6 @@
 "Always visible" = "Toujours visibles";
 "Show in screenshots and recordings" = "Afficher dans les captures et enregistrements";
 "Color for new guides" = "Couleur des nouveaux repères";
+"Snap guides to the ruler" = "Aligner les repères sur la règle";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Les repères s’arrêtent à chaque px, pt ou mm entier, tous les 0,1 cm ou 0,01 in.";
 "Lock guides" = "Verrouiller les repères";

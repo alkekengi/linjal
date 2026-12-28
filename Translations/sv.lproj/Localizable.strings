@@ -83,4 +83,6 @@
 "Always visible" = "Alltid synliga";
 "Show in screenshots and recordings" = "Visa i skärmavbilder och inspelningar";
 "Color for new guides" = "Färg på nya stödlinjer";
+"Snap guides to the ruler" = "Fäst stödlinjer vid linjalen";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Stödlinjerna stannar vid varje hel px, pt eller mm, var 0,1 cm eller 0,01 in.";
 "Lock guides" = "Lås stödlinjer";

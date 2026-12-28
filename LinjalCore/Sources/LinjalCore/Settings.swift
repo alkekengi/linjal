@@ -80,6 +80,8 @@ public struct RulerSettings: Codable, Equatable, Sendable {
     public static let defaultColor = 4
     public static let colorCount = 6
     public var guidesHidden: Bool = false
+    /// Guides stop at the steps of the unit, such as every 0.1 cm, instead of at every pixel.
+    public var guidesSnap: Bool = false
     /// The display that `measurements` and `guides` belong to.
     public var activeDisplay: String?
     /// Annotations of every other display, connected or not.
@@ -106,7 +108,7 @@ public struct RulerSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey { case mode, sides, unit, measurements, theme, alwaysVisible, appearInCapture
-        case guides, currentColor, guidesLocked, guidesHidden, activeDisplay, otherDisplays
+        case guides, currentColor, guidesLocked, guidesHidden, guidesSnap, activeDisplay, otherDisplays
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,6 +125,7 @@ public struct RulerSettings: Codable, Equatable, Sendable {
         currentColor = (0..<Self.colorCount).contains(color) ? color : Self.defaultColor
         guidesLocked = (try? values.decodeIfPresent(Bool.self, forKey: .guidesLocked)) ?? false
         guidesHidden = (try? values.decodeIfPresent(Bool.self, forKey: .guidesHidden)) ?? false
+        guidesSnap = (try? values.decodeIfPresent(Bool.self, forKey: .guidesSnap)) ?? false
         activeDisplay = try? values.decodeIfPresent(String.self, forKey: .activeDisplay)
         otherDisplays = (try? values.decodeIfPresent([String: RulerAnnotations].self, forKey: .otherDisplays)) ?? [:]
     }
@@ -139,7 +142,7 @@ public enum RulerCommand: Equatable, Sendable {
     case moveGuide(id: UUID, points: Double), removeGuide(id: UUID)
     case setCurrentColor(Int), setGuideColor(id: UUID, color: Int)
     case setMeasurementColor(id: UUID, color: Int)
-    case toggleGuidesLocked, toggleGuidesHidden
+    case toggleGuidesLocked, toggleGuidesHidden, toggleGuidesSnap
     case activateDisplay(String)
     case clearLines(sides: Set<RulerSide>)
     case clearAllAnnotations
@@ -215,6 +218,7 @@ public enum RulerReducer {
         case .removeGuide(let id): result.guides.removeAll { $0.id == id }
         case .toggleGuidesLocked: result.guidesLocked.toggle()
         case .toggleGuidesHidden: result.guidesHidden.toggle()
+        case .toggleGuidesSnap: result.guidesSnap.toggle()
         case .activateDisplay(let display):
             guard display != result.activeDisplay else { break }
             // The very first display takes what was placed before any display was known.

@@ -157,7 +157,7 @@ final class FloatingRulerManager {
         let floating = extraRulers.reversed().map(\.panel).first { $0.isVisible && $0.frame.contains(point) }
         let display = RulerPanel.display(at: point).flatMap(RulerPanel.displayKey).flatMap { displayPanels[$0] }
         let panel = floating ?? display ?? primaryPanel
-        let points = centered ? (panel.maximumGuidePosition(axis: axis) / 2).rounded()
+        let points = centered ? panel.allowedGuidePosition((panel.maximumGuidePosition(axis: axis) / 2).rounded(), axis: axis)
             : panel.guidePosition(atScreen: point, axis: axis)
         dispatch(.addGuide(id: UUID(), axis: axis, points: points), in: panel)
         if controller.settings.guidesHidden { controller.dispatch(.toggleGuidesHidden) }
@@ -201,7 +201,7 @@ final class FloatingRulerManager {
         let step = RulerMath.precisionStep(for: unit) * unit.pointsPerUnit(panel.displayContext)
         let points = guide.points + (forward ? step : -step)
         panel.holdKeyboard()
-        dispatch(.moveGuide(id: id, points: min(points, panel.maximumGuidePosition(axis: guide.axis))), in: panel)
+        dispatch(.moveGuide(id: id, points: panel.allowedGuidePosition(points, axis: guide.axis)), in: panel)
     }
 
     func deleteSelectedGuide() {

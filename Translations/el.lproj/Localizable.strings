@@ -83,4 +83,6 @@
 "Always visible" = "Πάντα ορατοί";
 "Show in screenshots and recordings" = "Εμφάνιση σε στιγμιότυπα και εγγραφές";
 "Color for new guides" = "Χρώμα νέων οδηγών";
+"Snap guides to the ruler" = "Προσκόλληση οδηγών στον χάρακα";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Οι οδηγοί σταματούν σε κάθε ακέραιο px, pt ή mm, ανά 0,1 cm ή 0,01 in.";
 "Lock guides" = "Κλείδωμα οδηγών";

@@ -81,6 +81,23 @@ public enum RulerMath {
         }
     }
 
+    /// The nearest step of the unit that is not past `maximum`.
+    public static func snapped(_ points: Double, unit: RulerUnit, context: DisplayContext, maximum: Double) -> Double {
+        let step = precisionStep(for: unit) * unit.pointsPerUnit(context)
+        guard points.isFinite, maximum.isFinite, step.isFinite, step > 0 else { return points }
+        return max(0, min((points / step).rounded(), (maximum / step).rounded(.down))) * step
+    }
+
+    /// The position of a guide: ten times finer than the steps of px, pt and mm, and hundredths of cm and in.
+    public static func guideText(_ value: Double, unit: RulerUnit) -> String {
+        let whole = abs(value - value.rounded()) < 0.0005
+        let step = switch unit {
+        case .px, .pt, .mm: 0.1
+        case .cm, .inch: 0.01
+        }
+        return format(value, step: whole ? 1 : step)
+    }
+
     public static func format(_ value: Double, step: Double) -> String {
         let decimals: Int
         if !step.isFinite || step >= 1 || step <= 0 { decimals = 0 }

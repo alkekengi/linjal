@@ -83,4 +83,6 @@
 "Always visible" = "Zionekane Kila Wakati";
 "Show in screenshots and recordings" = "Onyesha kwenye Picha na Rekodi za Skrini";
 "Color for new guides" = "Rangi ya Miongozo Mipya";
+"Snap guides to the ruler" = "Natisha miongozo kwenye rula";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Miongozo husimama kwenye kila px, pt au mm nzima, kila 0.1 cm au 0.01 in.";
 "Lock guides" = "Zuia Miongozo Kusogea";

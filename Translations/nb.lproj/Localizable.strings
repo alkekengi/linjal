@@ -83,4 +83,6 @@
 "Always visible" = "Alltid synlige";
 "Show in screenshots and recordings" = "Vis i skjermbilder og opptak";
 "Color for new guides" = "Farge på nye hjelpelinjer";
+"Snap guides to the ruler" = "Fest hjelpelinjer til linjalen";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Hjelpelinjene stopper ved hver hele px, pt eller mm, hver 0,1 cm eller 0,01 in.";
 "Lock guides" = "Lås hjelpelinjer";

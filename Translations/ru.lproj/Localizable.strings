@@ -83,4 +83,6 @@
 "Always visible" = "Всегда видны";
 "Show in screenshots and recordings" = "Показывать на снимках и записях экрана";
 "Color for new guides" = "Цвет новых направляющих";
+"Snap guides to the ruler" = "Привязывать направляющие к линейке";
+"Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in." = "Направляющие останавливаются через каждый 1 px, pt или mm, 0,1 cm или 0,01 in.";
 "Lock guides" = "Закрепить направляющие";

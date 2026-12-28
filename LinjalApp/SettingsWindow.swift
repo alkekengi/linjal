@@ -20,11 +20,22 @@ final class SettingsWindowController {
             window.title = L("Linjal Settings")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
-            window.center()
             self.window = window
         }
+        if let window, !window.isVisible { center(window) }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// In the middle of the display with the pointer, away from the rulers. The content is laid out first:
+    /// until then the window has no size, and its corner would end up in the middle instead.
+    private func center(_ window: NSWindow) {
+        window.layoutIfNeeded()
+        if let content = window.contentView { window.setContentSize(content.fittingSize) }
+        let pointer = NSEvent.mouseLocation
+        guard let area = (NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main)?.visibleFrame else { return }
+        window.setFrameOrigin(NSPoint(x: (area.midX - window.frame.width / 2).rounded(),
+                                      y: (area.midY - window.frame.height / 2).rounded()))
     }
 }
 
@@ -105,6 +116,10 @@ struct SettingsView: View {
                 Picker("Theme", selection: model.binding(\.theme) { .setTheme($0) }) {
                     Text("Normal").tag(RulerTheme.normal)
                     Text("Invisible").tag(RulerTheme.invisible)
+                }
+                Toggle(isOn: model.binding(\.guidesSnap) { _ in .toggleGuidesSnap }) {
+                    Text("Snap guides to the ruler")
+                    Text("Guides stop at every whole px, pt or mm, 0.1 cm or 0.01 in.")
                 }
                 Picker("Color for new guides", selection: model.binding(\.currentColor) { .setCurrentColor($0) }) {
                     ForEach(RulerThemeStyle.guideColorNames.indices, id: \.self) { index in
